@@ -6,6 +6,7 @@ import DmoSubmissionVisibilityControl from '@/components/DmoSubmissionVisibility
 import DmoSubmissionTagEditor from '@/components/DmoSubmissionTagEditor';
 import { getSession } from '@/lib/auth';
 import { listDmoSubmissions } from '@/lib/dmo-submissions';
+import { listIncompleteDmoSubmissions } from '@/lib/dmoReplayMetadataGaps.mjs';
 import { safe } from '@/lib/db';
 import { getDmoIntegrityLevels } from '@/lib/dmoIntegrity';
 import { DMO_INTEGRITY_LEVELS, type DmoIntegrityLevel } from '@/lib/dmoIntegrityScore.mjs';
@@ -28,6 +29,7 @@ export default async function AdminDmoSubmissions() {
   if (!user) redirect('/api/auth/discord');
   if (!user.isAdmin) redirect('/');
   const submissions = await listDmoSubmissions(250);
+  const incompleteReplays = listIncompleteDmoSubmissions(submissions);
   const integrity = await safe(
     () => getDmoIntegrityLevels(submissions.map((submission) => Number(submission.id))),
     new Map(),
@@ -39,6 +41,12 @@ export default async function AdminDmoSubmissions() {
         Private match recordings submitted through Discord and the Forum.
       </PageHero>
       <main className="container">
+        {incompleteReplays.length > 0 && (
+          <div className="admin-card" style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <p className="notice" style={{ margin: 0 }}>{incompleteReplays.length} active replay{incompleteReplays.length === 1 ? '' : 's'} still missing character, round, or tournament information.</p>
+            <a className="btn btn-sm" href="/admin/dmo-submissions/missing-info">Open missing-info log</a>
+          </div>
+        )}
         <div style={{ display: 'grid', gap: 14 }}>
           {submissions.length === 0 ? (
             <div className="notice">No DMO submissions have been received yet.</div>
