@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowUpRight, FilePlus2, Pencil, RefreshCw, Trash2 } from 'lucide-react';
+import { ArrowUpRight, FilePlus2, Mic, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import AdminArticleForm from '@/components/AdminArticleForm';
 
 type ArticleRow = {
@@ -25,6 +25,53 @@ export default function AdminArticleManager({ userId }: { userId: string }) {
   const [deleting, setDeleting] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [editorDirty, setEditorDirty] = useState(false);
+    const [showInterviews, setShowInterviews] = useState(false);
+    const [interviews, setInterviews] = useState<Array<{ replyId: number; winner: string; loser: string; tournament: string; round: string; date: string; score: string; turnCount: number }>>([]);
+    const [loadingInterviews, setLoadingInterviews] = useState(false);
+    const [generatingReplyId, setGeneratingReplyId] = useState<number | null>(null);
+
+    async function toggleInterviewPicker() {
+      const next = !showInterviews;
+      setShowInterviews(next);
+      if (next && interviews.length === 0) {
+        setLoadingInterviews(true);
+        try {
+          const res = await fetch('/api/admin/articles/from-interview', { credentials: 'include', cache: 'no-store' });
+          const data = await res.json();
+          if (res.ok && Array.isArray(data.interviews)) setInterviews(data.interviews);
+        } catch {
+          setFeedback('Could not load completed interviews.');
+        } finally {
+          setLoadingInterviews(false);
+        }
+      }
+    }
+
+    async function generateFromInterview(replyId: number) {
+      if (generatingReplyId !== null) return;
+      setGeneratingReplyId(replyId);
+      setFeedback('');
+      try {
+        const res = await fetch('/api/admin/articles/from-interview', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ replyId, publish: false }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Could not generate match article.');
+        setShowInterviews(false);
+        setFeedback('Match-and-interview draft generated and opened for review.');
+        await loadArticles();
+        setCreating(false);
+        setSelectedId(data.id);
+        setEditorDirty(false);
+      } catch (cause) {
+        setFeedback(cause instanceof Error ? cause.message : 'Could not generate match article.');
+      } finally {
+        setGeneratingReplyId(null);
+      }
+    }
 
   const loadArticles = useCallback(async () => {
     setLoading(true);
@@ -82,9 +129,47 @@ export default function AdminArticleManager({ userId }: { userId: string }) {
     <div className="article-studio">
       <header className="article-studio-head">
         <div><span className="eyebrow">WTSL · Staff publishing</span><h1>Article desk</h1><p className="muted">Build a match story, save it safely, and publish when it’s ready.</p></div>
-        <div className="article-form-actions"><button type="button" className="btn btn-primary" onClick={startNew}><FilePlus2 size={16} /> New article</button><button type="button" className="btn btn-ghost" onClick={() => void loadArticles()} disabled={loading} aria-label="Refresh article list"><RefreshCw size={16} /> Refresh</button></div>
+        <div className="article-form-actions"><button type="button" className="btn btn-primary" onClick={startNew}><FilePlus2 size={16} /> New article</button><button type="button" className="btn" onClick={() => void toggleInterviewPicker()}><Mic size={16} /> From interview</button><button type="button" className="btn btn-ghost" onClick={() => void loadArticles()} disabled={loading} aria-label="Refresh article list"><RefreshCw size={16} /> Refresh</button></div>
       </header>
       {feedback && <p className="article-save-state" role="status" aria-live="polite">{feedback}</p>}
+        {showInterviews && (
+          <section className="article-studio-panel" style={{ marginBottom: 18 }} aria-label="Generate article from completed interview">
+            <div className="article-studio-panel-head">
+              <h2>Turn a completed interview into a match article</h2>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setShowInterviews(false)}>Close</button>
+            </div>
+            <div className="article-studio-panel-body">
+              {loadingInterviews ? (
+                <p className="notice">Loading completed post-match interviews…</p>
+              ) : interviews.length === 0 ? (
+                <p className="notice">No completed post-match interview transcripts were found.</p>
+              ) : (
+                <div style={{ display: 'grid', gap: 10 }}>
+                  {interviews.map((item) => (
+                    <div className="article-manager-row" key={item.replyId}>
+                      <div>
+                        <span className="article-manager-title">{item.winner} def. {item.loser} ({item.score})</span>
+                        <div className="article-manager-meta">
+                          <span>{item.tournament} · {item.round}</span>
+                          <span>{item.date}</span>
+                          <span>{item.turnCount} Q&amp;A turns</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        disabled={generatingReplyId !== null}
+                        onClick={() => void generateFromInterview(item.replyId)}
+                      >
+                        {generatingReplyId === item.replyId ? 'Generating…' : 'Generate draft'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
       <div className="article-studio-grid">
         <section className="article-studio-panel article-manager" aria-labelledby="article-list-heading">
           <div className="article-studio-panel-head"><h2 id="article-list-heading">The story shelf</h2><span className="pill">{loading ? 'Loading' : `${articles.length} articles`}</span></div>
