@@ -3,6 +3,8 @@ import { safe } from '@/lib/db';
 import { getSession } from '@/lib/auth';
 import { getArticles, getTopics } from '@/lib/queries';
 import { listClaims } from '@/lib/player-claims';
+import { listDmoSubmissions } from '@/lib/dmo-submissions';
+import { listIncompleteDmoSubmissions } from '@/lib/dmoReplayMetadataGaps.mjs';
 import AdminSyncButton from '@/components/AdminSyncButton';
 import PageHero from '@/components/PageHero';
 
@@ -12,11 +14,13 @@ export default async function Admin() {
   const u = await getSession();
   if (!u) redirect('/api/auth/discord');
   if (!u.isAdmin) redirect('/');
-  const [articles, topics, pendingClaims] = await Promise.all([
+  const [articles, topics, pendingClaims, dmoSubmissions] = await Promise.all([
     safe(() => getArticles(false), [] as any[]),
     safe(() => getTopics(), [] as any[]),
     safe(() => listClaims('pending'), [] as any[]),
+    safe(() => listDmoSubmissions(250), [] as any[]),
   ]);
+  const incompleteReplays = listIncompleteDmoSubmissions(dmoSubmissions);
   return (
     <>
       <PageHero eyebrow="Staff" title="Admin">Moderation and community publishing.</PageHero>
@@ -31,6 +35,7 @@ export default async function Admin() {
           <div className="admin-card"><h3>Match schedules</h3><p className="notice">Review real player availability, proposed times, confirmations, and extension status without changing schedules.</p><a className="btn btn-sm" href="/admin/match-scheduler" style={{ marginTop: 12, display: 'inline-block' }}>View schedules</a></div>
           <div className="admin-card"><h3>Match integrity</h3><p className="notice">Submitted DMOs screened with the Online Circuit input analyzer, grouped by its own grades. A lead to review in the replay, not proof.</p><a className="btn btn-sm" href="/admin/dmo-integrity" style={{ marginTop: 12, display: 'inline-block' }}>Review matches</a></div>
           <div className="admin-card"><h3>DMO submissions</h3><p className="notice">Review private match recordings submitted through Discord or the Forum.</p><a className="btn btn-sm" href="/admin/dmo-submissions" style={{ marginTop: 12, display: 'inline-block' }}>Open DMO store</a></div>
+          <div className="admin-card"><h3>Replays missing info</h3><p className="notice">{incompleteReplays.length} active replay{incompleteReplays.length === 1 ? '' : 's'} missing character, round, or tournament details.</p><a className="btn btn-sm" href="/admin/dmo-submissions/missing-info" style={{ marginTop: 12, display: 'inline-block' }}>Open missing-info log</a></div>
            <div className="admin-card"><h3>DMO analysis</h3><p className="notice">Upload a private TE4 recording, check the reconstructed score, and inspect ranked highlights in the interactive replay.</p><a className="btn btn-sm" href="/admin/dmo-analysis" style={{ marginTop: 12, display: 'inline-block' }}>Analyze a match</a></div>
            <div className="admin-card"><h3>Coaching reports</h3><p className="notice">Review published match breakdowns and remove reports from public view if consent is withdrawn.</p><a className="btn btn-sm" href="/admin/coaching-reports" style={{ marginTop: 12, display: 'inline-block' }}>Manage reports</a></div>
             <div className="admin-card"><h3>Live Streams</h3><p className="notice">Share a TE4 court reconstruction, a stream from your Discord post, or both.</p><a className="btn btn-sm" href="/livestreams" style={{ marginTop: 12, display: 'inline-block' }}>Open Live Streams</a></div>
