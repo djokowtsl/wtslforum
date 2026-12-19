@@ -46,7 +46,7 @@ export async function GET() {
     const rows = await sql`
       SELECT b.id, b.owner_discord_id, b.status, b.payload, b.sequence,
         b.started_at, b.updated_at, u.display_name AS owner_name,
-        (b.status='live' AND b.updated_at < NOW() - INTERVAL '3 seconds') AS stale
+        (b.status='live' AND b.updated_at < NOW() - INTERVAL '6 seconds') AS stale
       FROM dmo_live_broadcasts b
       LEFT JOIN users u ON u.discord_id=b.owner_discord_id
       WHERE b.expires_at > NOW()

@@ -169,13 +169,15 @@ export default function DmoLiveViewer({
     let running = false;
     const controller = new AbortController();
     let lastTransportWarning = 0;
+    let failedReads = 0;
+    let nextReadAt = 0;
     const params = new URLSearchParams(window.location.search);
     const hashId = window.location.hash.startsWith('#broadcast-')
       ? decodeURIComponent(window.location.hash.slice('#broadcast-'.length))
       : null;
     setFocusedBroadcastId(params.get('broadcast') ?? hashId);
     const refresh = async () => {
-      if (running || !active) return;
+      if (running || !active || Date.now() < nextReadAt) return;
       running = true;
       try {
         const { body, durationMs } = await fetchLiveDmoJson('/api/live-dmo/current', controller.signal);
@@ -329,11 +331,18 @@ export default function DmoLiveViewer({
               setPreMatchStatuses((current) => ({ ...current, [broadcast.id]: 'unavailable' }));
             });
         }
+        failedReads = 0;
         setError('');
       } catch (cause) {
-        if (active) setError(cause instanceof Error ? cause.message : 'The live feed could not be loaded.');
+        // One missed read is normal on mobile data and the court plays on from
+        // its cushion, so only report a run of them. Back off while it lasts.
+        failedReads += 1;
+        nextReadAt = Date.now() + (failedReads < 3 ? 0 : Math.min(10_000, failedReads * 1_000));
+        if (active && failedReads >= 3) {
+          setError(cause instanceof Error ? cause.message : 'The live feed could not be loaded.');
+        }
       } finally {
-        if (active) setLoading(false);
+        if (active && (failedReads === 0 || failedReads >= 3)) setLoading(false);
         running = false;
       }
     };

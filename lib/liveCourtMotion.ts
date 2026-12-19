@@ -813,11 +813,12 @@ export function clampLiveCourtPlayheadToTail(
 }
 
 /** Live: how far (s) playback aims to stay behind the newest frame received,
- *  so a ball going past a player is known in time for him to stretch for it.
+ *  so a ball going past a player is known in time for him to stretch for it,
+ *  and two or three late uploads in a row don't stop the picture.
  *  Soft: after a late upload eats into it, playback slows to
  *  LIVE_CUSHION_REBUILD_SPEED until the gap is back. (The hard floor is the
  *  tail buffer, one DMO update interval, which bounce/Out calls need.) */
-export const LIVE_CUSHION_SECONDS = 2;
+export const LIVE_CUSHION_SECONDS = 4;
 /** Playback speed while the cushion rebuilds after a late upload. */
 export const LIVE_CUSHION_REBUILD_SPEED = 0.8;
 

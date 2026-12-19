@@ -126,6 +126,9 @@ export default function CourtPictureInPictureButton({
   const [videoReady, setVideoReady] = useState(false);
   const [isPreparingVideo, setIsPreparingVideo] = useState(false);
   const [error, setError] = useState('');
+  // Filming the court costs a second copy of every picture, so it only starts
+  // once someone asks for Picture in Picture.
+  const [pipRequested, setPipRequested] = useState(false);
   const [portalRoot, setPortalRoot] = useState<HTMLElement | null>(null);
 
   const setVideoElement = useCallback((video: PipVideo | null) => {
@@ -166,7 +169,7 @@ export default function CourtPictureInPictureButton({
         if (videoRef.current !== video) return;
         videoReadyRef.current = true;
         setVideoReady(true);
-        setError('');
+        setError('Picture in Picture is ready. Tap PiP to open it.');
       })
       .catch((reason: unknown) => {
         if (videoRef.current !== video) return;
@@ -213,7 +216,7 @@ export default function CourtPictureInPictureButton({
   };
 
   useEffect(() => {
-    if (!portalRoot) return;
+    if (!portalRoot || !pipRequested) return;
     const video = videoRef.current;
     if (!video) return;
     let disposed = false;
@@ -283,12 +286,13 @@ export default function CourtPictureInPictureButton({
       }
       if (video) video.controls = false;
       videoReadyRef.current = false;
+      setVideoReady(false);
       preparationPromiseRef.current = null;
       stopStream();
     };
     // This effect owns the captured canvas preview and its video element.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canvasRef, portalRoot, startVideoPreparation]);
+  }, [canvasRef, pipRequested, portalRoot, startVideoPreparation]);
 
   const togglePictureInPicture = () => {
     if (modeRef.current !== 'off') {
@@ -349,8 +353,12 @@ export default function CourtPictureInPictureButton({
 
   const isActive = mode !== 'off';
   const canRetryPreparation = !videoReady && Boolean(error) && Boolean(streamRef.current);
-  const pictureInPictureButtonDisabled = !videoReady && !canRetryPreparation;
+  const pictureInPictureButtonDisabled = pipRequested && !videoReady && !canRetryPreparation;
   const handlePictureInPictureButtonClick = () => {
+    if (!pipRequested) {
+      setPipRequested(true);
+      return;
+    }
     if (!videoReadyRef.current && canRetryPreparation) {
       // Retry playback inside this user gesture; a later tap will request PiP
       // synchronously once the captured video has produced its frames.
@@ -376,7 +384,8 @@ export default function CourtPictureInPictureButton({
             ? 'Open system picture in picture'
             : canRetryPreparation
               ? 'Retry preparing court video for Picture in Picture'
-              : isPreparingVideo ? 'Preparing court video for Picture in Picture' : 'Picture in Picture is unavailable until the court video is ready'}
+              : !pipRequested ? 'Set up Picture in Picture'
+                : isPreparingVideo ? 'Preparing court video for Picture in Picture' : 'Picture in Picture is unavailable until the court video is ready'}
         disabled={pictureInPictureButtonDisabled || isPreparingVideo}
         onClick={handlePictureInPictureButtonClick}
       >
@@ -385,7 +394,7 @@ export default function CourtPictureInPictureButton({
           : <PictureInPicture2 size={15} aria-hidden="true" />}
         <span>{isActive
           ? 'PiP on'
-          : videoReady
+          : videoReady || !pipRequested
             ? 'PiP'
             : canRetryPreparation ? 'Retry PiP setup' : isPreparingVideo ? 'Preparing PiP' : 'PiP unavailable'}</span>
       </button>

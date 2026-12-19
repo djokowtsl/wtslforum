@@ -150,6 +150,13 @@ import {
 } from './DmoRenderResolution';
 import DmoLiveBufferingOverlay from './DmoLiveBufferingOverlay';
 import {
+  createDmoGraphicsRecovery,
+  dmoGraphicsExtraSpectators,
+  dmoGraphicsPixelScale,
+  dmoGraphicsShadowsAllowed,
+  planDmoGraphicsRecovery,
+} from '@/lib/dmoGraphicsRecovery.mjs';
+import {
   BALL_RADIUS,
   COURT_LENGTH,
   PALETTE,
@@ -461,7 +468,7 @@ function ThreeCourt({
   onRenderSettingChange,
   onRenderFrame,
 }: Props & GruntControlProps & {
-  onUnsupported: () => void;
+  onUnsupported: (frame: number | null) => void;
   renderQuality: BroadcastRenderResolution;
   renderSetting: BroadcastRenderSetting;
   onRenderSettingChange: (setting: BroadcastRenderSetting) => void;
@@ -713,6 +720,13 @@ function ThreeCourt({
   });
   const [crowdVolume, setCrowdVolume] = useState(0.24);
   const [effectsVolume, setEffectsVolume] = useState(0.9);
+  // A phone can take the 3D court's graphics memory back mid-match. The scene is
+  // then rebuilt where it was, instead of giving up on 3D for the whole match.
+  const graphicsRecoveryRef = useRef(createDmoGraphicsRecovery());
+  const graphicsHasDrawnRef = useRef(false);
+  const savedCustomCameraRef = useRef<{ position: THREE.Vector3; target: THREE.Vector3 } | null>(null);
+  const [graphicsGeneration, setGraphicsGeneration] = useState(0);
+  const [graphicsRecovering, setGraphicsRecovering] = useState(false);
   const [hasCourtData, setHasCourtData] = useState(snapshot.court.length > 0);
   const [modelStatus, setModelStatus] = useState<'loading' | 'ready' | 'partial' | 'failed'>('loading');
   const [shotCallout, setShotCallout] = useState<{
@@ -970,18 +984,56 @@ function ThreeCourt({
     const host = canvasHostRef.current;
     if (!viewport || !host) return;
 
+    let graphicsFailed = false;
+    let rebuildTimer: number | null = null;
+    const rebuildWhenVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      document.removeEventListener('visibilitychange', rebuildWhenVisible);
+      setGraphicsGeneration((generation) => generation + 1);
+    };
+    const stopRebuild = () => {
+      if (rebuildTimer !== null) window.clearTimeout(rebuildTimer);
+      document.removeEventListener('visibilitychange', rebuildWhenVisible);
+    };
+    const onGraphicsFailure = (reason: string) => {
+      if (graphicsFailed) return;
+      graphicsFailed = true;
+      const plan = planDmoGraphicsRecovery(
+        graphicsRecoveryRef.current, Date.now(), !graphicsHasDrawnRef.current,
+      );
+      graphicsRecoveryRef.current = plan.state;
+      console.warn('[dmo-court] 3D graphics stopped', {
+        reason, action: plan.action, failures: plan.state.total,
+      });
+      if (plan.action === 'fallback') {
+        onUnsupported(playheadRef.current);
+        return;
+      }
+      setGraphicsRecovering(true);
+      rebuildTimer = window.setTimeout(() => {
+        // A hidden tab would only lose its graphics again.
+        document.addEventListener('visibilitychange', rebuildWhenVisible);
+        rebuildWhenVisible();
+      }, plan.delayMs);
+    };
+
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
     } catch {
-      onUnsupported();
-      return;
+      onGraphicsFailure('start');
+      return stopRebuild;
     }
+    const onContextLost = (event: Event) => {
+      event.preventDefault();
+      onGraphicsFailure('context-lost');
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
     renderer.setPixelRatio(1);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
-    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.enabled = dmoGraphicsShadowsAllowed(graphicsRecoveryRef.current);
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.className = styles.canvas;
     renderer.domElement.setAttribute('role', 'img');
@@ -1120,7 +1172,7 @@ function ThreeCourt({
       loadHumanModel('female', 'crowd-high', modelLoad.signal, modelAssetBase),
       loadSpectatorModel('male', 'full', modelLoad.signal, modelAssetBase),
       loadSpectatorModel('female', 'full', modelLoad.signal, modelAssetBase),
-      ...DIVERSE_SPECTATORS.map(model => loadDiverseSpectatorModel(model.id, model.gender, modelLoad.signal, modelAssetBase)),
+      ...DIVERSE_SPECTATORS.slice(0, dmoGraphicsExtraSpectators(graphicsRecoveryRef.current)).map(model => loadDiverseSpectatorModel(model.id, model.gender, modelLoad.signal, modelAssetBase)),
     ]).then((results) => {
       try {
         if (modelLoad.signal.aborted) return;
@@ -1291,7 +1343,7 @@ function ThreeCourt({
         height,
         renderQualityRef.current,
         window.devicePixelRatio || 1,
-      ));
+      ) * dmoGraphicsPixelScale(graphicsRecoveryRef.current));
       renderer.setSize(width, height, false);
       camera.aspect = width / height;
       const compactFrame = bounds.width <= 720;
@@ -1366,12 +1418,19 @@ function ThreeCourt({
     const observer = new ResizeObserver(resize);
     observer.observe(viewport);
     resize();
+    if (cameraViewRef.current === 'custom' && savedCustomCameraRef.current) {
+      camera.position.copy(savedCustomCameraRef.current.position);
+      controls.target.copy(savedCustomCameraRef.current.target);
+      cameraTargetAnchor.copy(controls.target);
+      controls.update();
+    }
+    savedCustomCameraRef.current = null;
 
     let animation = 0;
+    let drawnSinceBuild = false;
     let lastTime = performance.now();
     let currentFrame = sampleBufferRef.current[0]?.frame ?? 0;
     const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
-    let graphicsFailed = false;
     let changeoverUntil = 0;
     let changeoverLabelUntil = 0;
     // Gestures happen standing still, as in the game: playback holds a point's
@@ -3180,9 +3239,14 @@ function ThreeCourt({
         }
         if (!review) controls.update();
         renderer.render(scene, camera);
-      } catch {
-        graphicsFailed = true;
-        onUnsupported();
+        if (!graphicsHasDrawnRef.current) graphicsHasDrawnRef.current = true;
+        if (!drawnSinceBuild) {
+          drawnSinceBuild = true;
+          setGraphicsRecovering(false);
+        }
+      } catch (error) {
+        console.error('[dmo-court] redraw failed', error);
+        onGraphicsFailure('draw');
       }
     };
     animation = window.requestAnimationFrame(animate);
@@ -3317,6 +3381,11 @@ function ThreeCourt({
     return () => {
       if (crowdRigRef.current === crowdRig) crowdRigRef.current = null;
       if (broadcastLightingRef.current === broadcastLighting) broadcastLightingRef.current = null;
+      stopRebuild();
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      if (cameraViewRef.current === 'custom') {
+        savedCustomCameraRef.current = { position: camera.position.clone(), target: controls.target.clone() };
+      }
       modelLoad.abort();
       window.cancelAnimationFrame(animation);
       observer.disconnect();
@@ -3357,8 +3426,16 @@ function ThreeCourt({
       geometries.forEach((geometry) => geometry.dispose());
       materials.forEach((item) => item.dispose());
       textures.forEach((texture) => texture.dispose());
+      // Hand the graphics memory back now. Safari otherwise keeps it until much
+      // later, and opening a few replays in a row runs the phone out.
+      try {
+        renderer.forceContextLoss();
+      } catch {
+        // Already lost.
+      }
     };
   }, [
+    graphicsGeneration,
     fullReplay,
     isWta,
     modelAssetBase,
@@ -4077,6 +4154,7 @@ function ThreeCourt({
             <button type="button" aria-label="Reset court camera" onClick={resetCamera}><RotateCcw size={15} /></button>
           </div>
           <CourtPictureInPictureButton
+            key={graphicsGeneration}
             canvasRef={canvasElementRef}
             mediaVideoRef={mediaVideoRef}
             className={styles.pictureInPictureButton}
@@ -4235,7 +4313,10 @@ function ThreeCourt({
           />
         )}
       </div>
-      {modelStatus !== 'ready' && (
+      {graphicsRecovering && (
+        <p className={styles.modelStatus} role="status">Restoring the 3D court…</p>
+      )}
+      {!graphicsRecovering && modelStatus !== 'ready' && (
         <p className={styles.modelStatus} role="status">
           {modelStatus === 'loading'
             ? 'Loading textured character models…'
@@ -4427,7 +4508,16 @@ export default function DmoLiveCourt3D(props: Props) {
     if (render) setRenderSetting(render);
   }, [fullReplay]);
   const crowdDensity = resolveCrowdDensity(crowdDensityChoice, props.tournamentRound);
-  const useFallback = useCallback(() => setUse2dFallback(true), []);
+  // Keeps the replay's place when switching between the 3D and simplified courts.
+  const resumeFrameRef = useRef<number | null>(null);
+  const useFallback = useCallback((frame: number | null) => {
+    resumeFrameRef.current = frame;
+    setUse2dFallback(true);
+  }, []);
+  const onFallbackFrameChange = (frame: number) => {
+    resumeFrameRef.current = frame;
+    props.onReplayFrameChange?.(frame);
+  };
   const onRenderFrame = useCallback((elapsedMs: number) => {
     if (renderSettingRef.current !== 'auto') return;
     const nextTier = observeAdaptiveRenderFrame(
@@ -4470,10 +4560,18 @@ export default function DmoLiveCourt3D(props: Props) {
           ))}
         </select>
       </label>
+      {use2dFallback && (
+        <p className={styles.modelStatus} role="status">
+          This device couldn’t keep the 3D court running, so this is the simplified view.{' '}
+          <button type="button" onClick={() => setUse2dFallback(false)}>Try 3D again</button>
+        </p>
+      )}
       {use2dFallback ? (
         <DmoLiveCourt
           {...courtProps}
           fullReplay={fullReplay}
+          initialReplayFrame={resumeFrameRef.current}
+          onReplayFrameChange={onFallbackFrameChange}
           crowdDensity={crowdDensity}
           renderQuality={renderQuality}
           renderSetting={renderSetting}
@@ -4484,6 +4582,7 @@ export default function DmoLiveCourt3D(props: Props) {
       ) : (
         <ThreeCourt
           {...props}
+          initialReplayFrame={resumeFrameRef.current ?? props.initialReplayFrame}
           crowdDensity={crowdDensity}
           renderQuality={renderQuality}
           renderSetting={renderSetting}

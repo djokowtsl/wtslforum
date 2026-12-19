@@ -1358,7 +1358,7 @@ test('current broadcasts show every live match per streamer and hide ended match
   assert.doesNotMatch(queryText, /ROW_NUMBER\(\)|PARTITION BY b\.owner_discord_id/);
   assert.match(queryText, /FROM dmo_live_broadcasts b/);
   assert.match(queryText, /INTERVAL '60 seconds'/);
-  assert.match(queryText, /INTERVAL '3 seconds'/);
+  assert.match(queryText, /INTERVAL '6 seconds'/);
 });
 
 test('signed-in viewers get the official pre-match estimate for a broadcast pair in stored order', async () => {
