@@ -85,6 +85,8 @@ type Props = {
   surface: Te4CourtSurface;
   playbackSpeed: Te4DmoReplaySpeed;
   fullReplay?: boolean;
+  /** Full replays: where to start, so a switch from the 3D court keeps its place. */
+  initialReplayFrame?: number | null;
   scoreboard?: StadiumScoreboardData;
   replayOverlay?: ReactNode;
   onReplayFrameChange?: (frame: number) => void;
@@ -539,6 +541,7 @@ function DmoLiveCourt({
   surface,
   playbackSpeed,
   fullReplay = false,
+  initialReplayFrame = null,
   scoreboard,
   replayOverlay,
   onReplayFrameChange,
@@ -621,6 +624,7 @@ function DmoLiveCourt({
   const [crowdVolume, setCrowdVolume] = useState(0.38);
   const [soundError, setSoundError] = useState('');
   const [feedStalled, setFeedStalled] = useState(false);
+  const initialReplayFrameRef = useRef(initialReplayFrame);
   const [renderError, setRenderError] = useState('');
   const renderErrorRef = useRef(false);
   soundEnabledRef.current = soundEnabled;
@@ -672,13 +676,18 @@ function DmoLiveCourt({
   }, [snapshot.filename, snapshot.frameCount]);
 
   useEffect(() => {
+    // A full replay is loaded once and never gets new frames: nothing to wait for.
+    if (fullReplay) {
+      setFeedStalled(false);
+      return;
+    }
     const interval = window.setInterval(() => {
       const progress = frameProgressRef.current;
       const stalled = progress.frameCount > 0 && Date.now() - progress.changedAt > LIVE_DMO_FRAME_STALL_MS;
       setFeedStalled((current) => current === stalled ? current : stalled);
     }, 1_000);
     return () => window.clearInterval(interval);
-  }, []);
+  }, [fullReplay]);
 
   useEffect(() => {
     const previousSnapshot = previousSnapshotRef.current;
@@ -717,7 +726,10 @@ function DmoLiveCourt({
       const values = frame.slice(0, 7) as LiveCourtCoordinates;
       return [{ frame: frameIndex, values }];
     });
-    const maxFrameSpan = TE4_DMO_FRAMES_PER_SECOND * 10 * playbackSpeed;
+    // Live play only needs the last few seconds; a full replay needs the whole match.
+    const maxFrameSpan = fullReplay
+      ? Number.POSITIVE_INFINITY
+      : TE4_DMO_FRAMES_PER_SECOND * 10 * playbackSpeed;
     sampleBufferRef.current = mergeLiveCourtSamples(
       sampleBufferRef.current,
       incomingSamples,
@@ -750,7 +762,14 @@ function DmoLiveCourt({
       { allowPendingPointEnd: !fullReplay },
     );
     if (playheadRef.current === null && sampleBufferRef.current.length) {
-      playheadRef.current = sampleBufferRef.current[0].frame;
+      const replayStart = fullReplay ? initialReplayFrameRef.current : null;
+      initialReplayFrameRef.current = null;
+      playheadRef.current = replayStart !== null && Number.isFinite(replayStart)
+        ? Math.max(
+          sampleBufferRef.current[0].frame,
+          Math.min(sampleBufferRef.current.at(-1)?.frame ?? replayStart, replayStart),
+        )
+        : sampleBufferRef.current[0].frame;
       lastUmpireCallFrameRef.current = playheadRef.current;
     } else if (playheadRef.current !== null && playheadRef.current < earliestFrame) {
       playheadRef.current = earliestFrame;

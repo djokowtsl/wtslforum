@@ -55,15 +55,15 @@ test('live attempts: none whose moment is within 0.3 s of the end of the data re
   assert.ok(!withReachAttempts(rally, flight, fps, 30).some(e => e.attempt), 'too close to the data end');
 });
 
-test('live playback: soft 2 s cushion over the hard 1.2 s floor, measured from the newest frame (no stacking)', () => {
+test('live playback: soft 4 s cushion over the hard 1.2 s floor, measured from the newest frame (no stacking)', () => {
   const samples = Array.from({ length: 61 }, (_, k) => ({ frame: k * 10, values: [0, 0, 0, 0, 0, 0, 0] })); // frames 0..600
-  const fps = 60, floor = 72, cushion = LIVE_CUSHION_SECONDS * fps; // 72 and 120 frames
+  const fps = 60, floor = 72, cushion = LIVE_CUSHION_SECONDS * fps; // 72 and 240 frames
   // Well behind (300 frames): normal speed.
   assert.equal(advanceLiveCourtPlayhead(300, 50, 1, samples, fps, floor, cushion), 303);
-  // 100 frames behind (inside the 2 s cushion, outside the floor): 80% speed.
+  // 100 frames behind (inside the 4 s cushion, outside the floor): 80% speed.
   assert.ok(Math.abs(advanceLiveCourtPlayhead(500, 50, 1, samples, fps, floor, cushion) - (500 + 3 * LIVE_CUSHION_REBUILD_SPEED)) < 1e-9);
-  // 2 s + a bit behind: full speed again, so the gap settles at 2 s, not 2 + 1.2 s.
-  assert.equal(advanceLiveCourtPlayhead(470, 50, 1, samples, fps, floor, cushion), 473);
+  // 4 s + a bit behind: full speed again, so the gap settles at 4 s, not 4 + 1.2 s.
+  assert.equal(advanceLiveCourtPlayhead(350, 50, 1, samples, fps, floor, cushion), 353);
   // The floor still holds: never closer than 72 frames to the newest one.
   assert.equal(advanceLiveCourtPlayhead(527, 50, 1, samples, fps, floor, cushion), 528);
   assert.equal(advanceLiveCourtPlayhead(600, 50, 1, samples, fps, floor, cushion), 528);
