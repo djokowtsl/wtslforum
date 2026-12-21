@@ -2,9 +2,14 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
+import AvailabilityPlanner from '@/components/AvailabilityPlanner';
 import type { CoreMatchSchedulerRecord } from '@/lib/wtsl-core';
+import {
+  browserZone, cityLabel, clock, comfortCheck, comfortSentence, fromUtcWindows,
+  startOptionsInWindow, validZone, windowInZoneText, type UtcWindow, type Window,
+} from '@/lib/match-scheduler-time';
 
 type Props = { initialSchedule: CoreMatchSchedulerRecord; viewerDiscordId: string; readOnly?: boolean };
 
@@ -15,68 +20,118 @@ function closedStatus(status: string) {
 function displayTime(value: string, timezone?: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value || 'Not set';
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'short', ...(timezone ? { timeZone: timezone } : {}) }).format(date);
+  return new Intl.DateTimeFormat('en-GB', {
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+    hour: 'numeric', minute: '2-digit', hour12: true,
+    ...(timezone ? { timeZone: timezone } : {}),
+  }).format(date);
 }
 
-function localDateTimeValue(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
-    .toISOString()
-    .slice(0, 16);
+function shortTime(value: Date | string, zone: string) {
+  const date = typeof value === 'string' ? new Date(value) : value;
+  return new Intl.DateTimeFormat('en-GB', {
+    weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric',
+    minute: '2-digit', hour12: true, timeZone: zone,
+  }).format(date).replace(',', '');
 }
 
-function validTimezone(value: string) {
-  try {
-    new Intl.DateTimeFormat(undefined, { timeZone: value }).format(new Date());
-    return value;
-  } catch {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-  }
+function WindowList({ windows, ownerZone, otherZone, otherName, emptyText }: {
+  windows: Window[]; ownerZone: string; otherZone: string | null; otherName: string; emptyText: string;
+}) {
+  if (!windows.length) return <p className="muted">{emptyText}</p>;
+  return (
+    <ul className="scheduler-window-list">
+      {windows.map((window) => {
+        const check = otherZone ? comfortCheck(window, otherZone) : null;
+        return (
+          <li key={window.start.toISOString()}>
+            <strong>{windowInZoneText(window, ownerZone)}</strong>
+            {otherZone && otherZone !== ownerZone && (
+              <span className={`scheduler-check scheduler-check--${check!.status}`}>
+                {otherName}: {windowInZoneText(window, otherZone)}. {comfortSentence(check!, otherZone, otherName)}
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
-export default function MatchSchedulerDetail({ initialSchedule, viewerDiscordId, readOnly = false }: Props) {
+export default function MatchSchedulerDetail({
+  initialSchedule,
+  viewerDiscordId,
+  readOnly = false,
+}: Props) {
   const router = useRouter();
   const [schedule, setSchedule] = useState(initialSchedule);
-  const [slots, setSlots] = useState(['', '', '']);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [timezone, setTimezone] = useState('UTC');
+  const [detectedZone, setDetectedZone] = useState('UTC');
+  const [plannerOpen, setPlannerOpen] = useState(false);
+  const [selectedStart, setSelectedStart] = useState<string | null>(null);
   const [extensionReason, setExtensionReason] = useState('');
-  const [proposalFormOpen, setProposalFormOpen] = useState(false);
   const [extensionFormOpen, setExtensionFormOpen] = useState(false);
+
   const web = schedule.web_scheduler;
-  const availability = schedule.availability;
   const extension = web.extension;
   const closed = closedStatus(schedule.status);
-  const extensionActive = ['negotiating', 'renegotiating'].includes(extension.status);
-  const latestAllowed = extensionActive
-    ? extension.latest_allowed_utc
-    : schedule.deadline;
-  const latestAllowedDate = latestAllowed ? new Date(latestAllowed) : null;
-  const proposalWindowOpen = Boolean(
-    latestAllowedDate
-    && Number.isFinite(latestAllowedDate.getTime())
-    && latestAllowedDate.getTime() > Date.now(),
+  const participants = schedule.participants ?? [];
+  const me = participants.find((participant) => participant.user_id === viewerDiscordId);
+  const opponent = participants.find((participant) => participant.user_id && participant.user_id !== viewerDiscordId);
+  const opponentName = opponent?.name || 'Your opponent';
+  const myZone = validZone(me?.timezone) ?? detectedZone;
+  const opponentZone = readOnly ? null : validZone(opponent?.timezone);
+  const byUser = web.availability_by_user ?? {};
+  const myWindows = useMemo(
+    () => fromUtcWindows(byUser[viewerDiscordId]?.windows),
+    [byUser, viewerDiscordId],
   );
-  const canRequestExtension = !closed
-    && web.status !== 'confirmed'
-    && !extensionActive
-    && extension.status !== 'agreed';
-  const isProposer = web.proposed_by_user_id != null
-    && String(web.proposed_by_user_id) === viewerDiscordId;
+  const theirWindows = useMemo(
+    () => fromUtcWindows(opponent?.user_id ? byUser[opponent.user_id]?.windows : []),
+    [byUser, opponent?.user_id],
+  );
+  const extensionActive = ['negotiating', 'renegotiating'].includes(extension.status);
+  const latestAllowed = extensionActive ? extension.latest_allowed_utc : schedule.deadline;
+  const latestDate = latestAllowed ? new Date(latestAllowed) : null;
+  const windowOpen = Boolean(latestDate && Number.isFinite(latestDate.getTime()) && latestDate.getTime() > Date.now());
+  const canRequestExtension = !readOnly && !closed && web.status !== 'confirmed'
+    && !extensionActive && extension.status !== 'agreed';
+  const exactSlot = web.slots_utc.length === 1 ? web.slots_utc[0] : '';
+  const legacySlots = web.slots_utc.length > 1 ? web.slots_utc : [];
+  const iSuggested = Boolean(exactSlot) && web.proposed_by_user_id === viewerDiscordId;
+  const iSuggestedLegacy = legacySlots.length > 0 && web.proposed_by_user_id === viewerDiscordId;
+  const canConfirmLegacy = !readOnly && legacySlots.length > 0 && !iSuggestedLegacy;
+  const canConfirmExact = !readOnly && Boolean(exactSlot) && !iSuggested
+    && (!web.exact_time_window_owner_id || web.exact_time_window_owner_id === viewerDiscordId);
 
   useEffect(() => {
-    setTimezone(validTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'));
-  }, []);
+    const zone = browserZone();
+    setDetectedZone(zone);
+    if (!readOnly && !closed && me && !validZone(me.timezone)) {
+      void fetch('/api/match-scheduler', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          action: 'set_timezone',
+          schedule_id: schedule.schedule_id,
+          timezone: zone,
+        }),
+      }).then(async (response) => {
+        const result = await response.json().catch(() => ({}));
+        if (response.ok && result.schedule) setSchedule(result.schedule as CoreMatchSchedulerRecord);
+      }).catch(() => undefined);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [schedule.schedule_id]);
 
   useEffect(() => {
     if (readOnly) return;
     let active = true;
     let pending = false;
-    const refreshSchedule = async () => {
-      if (pending) return;
+    const refresh = async () => {
+      if (pending || document.hidden) return;
       pending = true;
       try {
         const response = await fetch(
@@ -88,26 +143,18 @@ export default function MatchSchedulerDetail({ initialSchedule, viewerDiscordId,
         if (active && result.schedule) {
           setSchedule((current) => {
             const next = result.schedule!;
-            if (
-              next.web_scheduler.revision < current.web_scheduler.revision
-              && next.status === current.status
-            ) {
-              return current;
-            }
+            if (next.web_scheduler.revision < current.web_scheduler.revision && next.status === current.status) return current;
             return next;
           });
         }
       } catch {
-        // Keep the last confirmed data visible when a background refresh fails.
+        // Keep the last data visible when a background refresh fails.
       } finally {
         pending = false;
       }
     };
-    const interval = window.setInterval(() => void refreshSchedule(), 30_000);
-    return () => {
-      active = false;
-      window.clearInterval(interval);
-    };
+    const interval = window.setInterval(() => void refresh(), 15_000);
+    return () => { active = false; window.clearInterval(interval); };
   }, [readOnly, schedule.schedule_id]);
 
   async function sendAction(body: Record<string, unknown>) {
@@ -138,33 +185,21 @@ export default function MatchSchedulerDetail({ initialSchedule, viewerDiscordId,
     }
   }
 
-  async function proposeTimes(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!proposalWindowOpen || !latestAllowedDate) {
-      setError('There is no open time window. Request an extension or wait for admins to set a latest time.');
-      return;
-    }
-    const entered = slots.filter(Boolean).map((slot) => new Date(slot)).filter((date) => Number.isFinite(date.getTime()) && date.getTime() > Date.now());
-    if (entered.some((date) => date.getTime() > latestAllowedDate.getTime())) {
-      setError(`Proposed times must be on or before ${displayTime(latestAllowed, timezone)}.`);
-      return;
-    }
-    const valid = entered.filter((date) => date.getTime() <= latestAllowedDate.getTime());
-    const unique = Array.from(new Set(valid.map((date) => date.toISOString())));
-    if (unique.length === 0) {
-      setError('Add at least one future time option.');
-      return;
-    }
+  async function shareWindows(windows: UtcWindow[], zone: string) {
+    const saved = await sendAction({ action: 'propose', schedule_id: schedule.schedule_id, windows, timezone: zone });
+    if (saved) setPlannerOpen(false);
+    return saved;
+  }
+
+  async function sendStart() {
+    if (!selectedStart) return;
     const saved = await sendAction({
-      action: 'propose',
+      action: 'propose_exact_time',
       schedule_id: schedule.schedule_id,
-      slots: unique,
-      timezone,
+      slot_utc: selectedStart,
+      timezone: myZone,
     });
-    if (saved) {
-      setProposalFormOpen(false);
-      setSlots(['', '', '']);
-    }
+    if (saved) setSelectedStart(null);
   }
 
   async function requestExtension(event: FormEvent<HTMLFormElement>) {
@@ -174,16 +209,31 @@ export default function MatchSchedulerDetail({ initialSchedule, viewerDiscordId,
       setError('Explain why you need more time in at least 10 characters.');
       return;
     }
-    const saved = await sendAction({
-      action: 'request_extension',
-      schedule_id: schedule.schedule_id,
-      reason,
-    });
+    const saved = await sendAction({ action: 'request_extension', schedule_id: schedule.schedule_id, reason });
     if (saved) {
       setExtensionReason('');
       setExtensionFormOpen(false);
     }
   }
+
+  const nextStep = readOnly || closed ? '' : web.status === 'confirmed' ? ''
+    : canConfirmExact ? `${opponentName} picked a start time. Confirm it below.`
+      : canConfirmLegacy ? `${opponentName} has earlier suggested times. Choose one to confirm.`
+        : iSuggestedLegacy ? `Waiting for ${opponentName} to choose one of the earlier suggested times.`
+      : iSuggested ? `Waiting for ${opponentName} to confirm the start time you picked.`
+        : theirWindows.length ? `${opponentName} shared availability. Pick a start time inside one of their windows.`
+          : myWindows.length ? `Waiting for ${opponentName} to pick a start inside your windows (or share theirs).`
+            : 'Share when you can play. Your opponent picks a start, you confirm.';
+
+  const statusLabel = closed ? 'Schedule closed'
+    : extension.status === 'agreed' ? 'Extension agreed'
+      : web.status === 'confirmed' ? 'Time confirmed'
+        : canConfirmExact ? 'Your turn: confirm'
+          : canConfirmLegacy ? 'Your turn: choose'
+          : theirWindows.length && !iSuggested ? 'Your turn: pick a start'
+            : 'Waiting';
+
+  const initialWindows = fromUtcWindows(schedule.availability.windows);
 
   return (
     <main className="scheduler-page">
@@ -192,7 +242,7 @@ export default function MatchSchedulerDetail({ initialSchedule, viewerDiscordId,
           {readOnly ? 'Back to schedule list' : 'Back to your matches'}
         </Link>
         <span className={`scheduler-pill ${closed ? '' : web.status === 'confirmed' ? 'scheduler-pill--confirmed' : 'scheduler-pill--pending'}`}>
-          {closed ? 'Schedule closed' : extension.status === 'agreed' ? 'Extension agreed' : web.status === 'confirmed' ? 'Time confirmed' : 'Time pending'}
+          {statusLabel}
         </span>
       </div>
       {readOnly && (
@@ -207,213 +257,220 @@ export default function MatchSchedulerDetail({ initialSchedule, viewerDiscordId,
           <h2 className="scheduler-detail-title" id="schedule-title">Match time</h2>
           <div className="scheduler-detail-opponents">{schedule.players.map((player) => <span className="scheduler-pill" key={player}>{player}</span>)}</div>
           <div className="scheduler-detail-facts">
-            <div><small>Match deadline</small><strong>{displayTime(schedule.deadline)}</strong></div>
-            <div><small>Scheduling status</small><strong>{closed ? 'Closed' : extension.status === 'agreed' ? 'Extension agreed; admins notified' : web.status === 'confirmed' ? 'Confirmed' : 'Awaiting confirmation'}</strong></div>
+            <div><small>Latest allowed (your time)</small><strong>{latestAllowed ? displayTime(latestAllowed, myZone) : 'Not set'}</strong></div>
+            <div><small>Your timezone</small><strong>{cityLabel(myZone)} <span className="muted">({myZone})</span></strong></div>
           </div>
           {schedule.draw_url && <p><a className="scheduler-inline-link" href={schedule.draw_url} target="_blank" rel="noreferrer">Open official draw</a></p>}
 
-          <div className="scheduler-intro scheduler-intro--invite">
-            <strong>Availability</strong>
-            {availability.windows.length > 0 ? (
-              <>
-                <p>
-                  Provided by {availability.submitted_by_name || 'the requester'}
-                  {availability.timezone ? ` · ${availability.timezone}` : ''}.
-                </p>
-                <ul className="scheduler-availability-list">
-                  {availability.windows.map((window) => (
-                    <li key={`${window.start_utc}-${window.end_utc}`}>
-                      {displayTime(window.start_utc, availability.timezone)}
-                      {' – '}
-                      {displayTime(window.end_utc, availability.timezone)}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : (
-              <p>None Provided</p>
-            )}
-          </div>
-
-          {Object.entries(web.availability_by_user ?? {}).map(([playerKey, proposal]) => (
-            proposal.windows.length > 0 && (
-              <div className="scheduler-intro scheduler-intro--invite" key={playerKey}>
-                <strong>Shared availability · {proposal.submitted_by_name || 'A participant'}</strong>
-                <p>{proposal.timezone || 'UTC'}</p>
-                <ul className="scheduler-availability-list">
-                  {proposal.windows.map((window) => (
-                    <li key={`${window.start_utc}-${window.end_utc}`}>
-                      {displayTime(window.start_utc, proposal.timezone)}
-                      {' – '}
-                      {displayTime(window.end_utc, proposal.timezone)}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )
-          ))}
-
+          {nextStep && <div className="scheduler-next-step" role="status"><strong>Next step</strong>{nextStep}</div>}
           {error && <p className="scheduler-error" role="alert">{error}</p>}
           {notice && <p className="scheduler-intro" role="status">{notice}</p>}
 
-          {!closed && extensionActive && (
-            <div className="scheduler-intro" role="status" style={{ marginTop: 16 }}>
-              <strong>{extension.status === 'renegotiating' ? 'Admins set a revised latest time' : 'Extension request open'}</strong>
-              {extension.latest_allowed_utc
-                ? <> Propose and agree a time by {displayTime(extension.latest_allowed_utc, timezone)}. Admin approval is not required, but admins may reject the extension.</>
-                : <> Admins need to set a latest time before outside-deadline options can be proposed.</>}
-              {extension.reason && <p><strong>Reason:</strong> {extension.reason}</p>}
-            </div>
-          )}
-          {!closed && extension.status === 'agreed' && (
-            <div className="scheduler-intro" role="status" style={{ marginTop: 16 }}>
-              Players agreed to an outside-deadline time. Admins have been notified and may reject it outright or set a revised latest time.
-              {extension.reason && <p><strong>Reason:</strong> {extension.reason}</p>}
-            </div>
-          )}
-          {!closed && extension.status === 'rejected' && (
-            <div className="scheduler-error" role="status" style={{ marginTop: 16 }}>
-              An admin rejected the extension outright. Times beyond the draw deadline are unavailable unless a new extension request is submitted.
-              {extension.reason && <p><strong>Request reason:</strong> {extension.reason}</p>}
-            </div>
-          )}
-          {!closed && extension.status === 'withdrawn' && (
-            <div className="scheduler-intro" role="status" style={{ marginTop: 16 }}>
-              The extension request was withdrawn after the players agreed a time within the draw deadline.
+          {readOnly && (
+            <div className="scheduler-step">
+              <h3>Initial availability</h3>
+              <p className="muted">
+                {schedule.availability.submitted_by_name || 'The requester'}
+                {schedule.availability.timezone ? ` · ${cityLabel(validZone(schedule.availability.timezone) ?? 'UTC')} time` : ''}
+              </p>
+              <WindowList
+                windows={initialWindows}
+                ownerZone={validZone(schedule.availability.timezone) ?? 'UTC'}
+                otherZone={null}
+                otherName=""
+                emptyText="None Provided"
+              />
+              <h3 style={{ marginTop: 18 }}>Shared availability</h3>
+              {Object.entries(byUser).map(([key, proposal]) => {
+                const zone = validZone(proposal.timezone) ?? 'UTC';
+                return (
+                  <div key={key} style={{ marginTop: 12 }}>
+                    <strong>{proposal.submitted_by_name || 'A participant'}</strong>
+                    <WindowList
+                      windows={fromUtcWindows(proposal.windows)}
+                      ownerZone={zone}
+                      otherZone={null}
+                      otherName=""
+                      emptyText="No windows shared."
+                    />
+                  </div>
+                );
+              })}
             </div>
           )}
 
-          {!readOnly && !closed && web.status !== 'confirmed' && (
-            <div className="scheduler-intro scheduler-intro--invite">
-              <strong>Agree on a time together</strong>
-              <p>
-                Both players have been invited to the private match conversation.
-                Discuss availability there; proposing time options is optional.
-                Use the button when you are ready to suggest times.
-              </p>
-              <div className="scheduler-action-row">
-                <button
-                  className="btn btn-primary btn-sm"
-                  type="button"
-                  aria-expanded={proposalFormOpen}
-                  aria-controls="scheduler-proposal-form"
-                  onClick={() => setProposalFormOpen((open) => !open)}
-                  disabled={!proposalWindowOpen}
-                >
-                  {proposalFormOpen ? 'Cancel proposal' : 'Propose times'}
-                </button>
-                {canRequestExtension && (
-                  <button
-                    className="btn btn-ghost btn-sm"
-                    type="button"
-                    aria-expanded={extensionFormOpen}
-                    aria-controls="scheduler-extension-form"
-                    onClick={() => setExtensionFormOpen((open) => !open)}
-                  >
-                    {extensionFormOpen ? 'Cancel extension request' : 'Request extension'}
-                  </button>
-                )}
-              </div>
-              {!proposalWindowOpen && (
-                <p className="muted">
-                  The draw deadline has passed. Request an extension to open a
-                  new window for proposing times.
-                </p>
-              )}
+          {!readOnly && !closed && extensionActive && (
+            <div className="scheduler-intro" role="status" style={{ marginTop: 16 }}>
+              <strong>{extension.status === 'renegotiating' ? 'Admins set a revised latest time' : 'Extension request open'}</strong>
+              {extension.latest_allowed_utc
+                ? <> Agree a time by {displayTime(extension.latest_allowed_utc, myZone)}. Admin approval is not required, but admins may reject the extension.</>
+                : <> Admins need to set a latest time before outside-deadline options can be shared.</>}
+              {extension.reason && <p><strong>Reason:</strong> {extension.reason}</p>}
+            </div>
+          )}
+          {!readOnly && !closed && extension.status === 'agreed' && (
+            <div className="scheduler-intro" role="status" style={{ marginTop: 16 }}>
+              Players agreed to an outside-deadline time. Admins have been notified and may reject it outright or set a revised latest time.
+            </div>
+          )}
+          {!readOnly && !closed && extension.status === 'rejected' && (
+            <div className="scheduler-error" role="status" style={{ marginTop: 16 }}>
+              An admin rejected the extension outright. Times beyond the draw deadline are unavailable unless a new extension request is submitted.
+            </div>
+          )}
+          {!readOnly && !closed && extension.status === 'withdrawn' && (
+            <div className="scheduler-intro" role="status" style={{ marginTop: 16 }}>
+              The extension request was withdrawn after the players agreed a time within the draw deadline.
             </div>
           )}
 
           {closed ? (
             <div className="scheduler-empty" style={{ marginTop: 18 }}><strong>This schedule is closed</strong>Time changes are no longer available here. Continue any follow-up in the private Discord conversation.</div>
           ) : web.status === 'confirmed' ? (
-            <div className="scheduler-empty" style={{ marginTop: 18 }}>
-              <strong>Match time confirmed</strong>
-              {displayTime(web.confirmed_slot_utc, timezone)}
-              <p>Confirmed by {web.confirmed_by_name || 'a participant'}{web.confirmed_at ? ` · ${displayTime(web.confirmed_at)}` : ''}</p>
+            <div className="scheduler-confirmed" style={{ marginTop: 18 }}>
+              <small>Match time confirmed</small>
+              <strong>{displayTime(web.confirmed_slot_utc, myZone)}</strong>
+              {!readOnly && opponentZone && opponentZone !== myZone && <span>{opponentName}: {shortTime(web.confirmed_slot_utc, opponentZone)} ({cityLabel(opponentZone)} time)</span>}
+              <p className="muted">Confirmed by {web.confirmed_by_name || 'a participant'}.</p>
             </div>
           ) : (
             <>
-              {web.slots_utc.length > 0 && (
-                <div style={{ marginTop: 21 }}>
-                  <div className="scheduler-heading"><div><h2>Proposed times</h2><p>{web.proposed_by_name || 'A participant'} · entered in {web.timezone || 'UTC'}, shown in your local zone {timezone}</p></div></div>
-                  <div className="scheduler-time-list">
-                    {web.slots_utc.map((slot) => (
-                      <div className="scheduler-time-option" key={slot}>
-                        <span>{displayTime(slot, timezone)}</span>
-                        {!readOnly && !isProposer && (
-                          <button className="btn btn-primary btn-sm" type="button" onClick={() => void sendAction({ action: 'confirm', schedule_id: schedule.schedule_id, slot_utc: slot })} disabled={busy}>
-                            {busy ? 'Saving…' : 'Confirm this time'}
-                          </button>
-                        )}
+              {legacySlots.length > 0 && (
+                <div className={`scheduler-step ${canConfirmLegacy ? 'scheduler-step--active' : ''}`}>
+                  <h3>{readOnly ? 'Earlier suggested times' : canConfirmLegacy ? `${opponentName} suggested times` : 'Earlier suggested times'}</h3>
+                  {legacySlots.map((slot) => (
+                    <div key={slot} className="scheduler-their-window">
+                      <div>
+                        <p className="scheduler-big-time">{shortTime(slot, myZone)} <span className="muted">your time</span></p>
+                        {!readOnly && opponentZone && opponentZone !== myZone && <p className="muted">{opponentName}: {shortTime(slot, opponentZone)} ({cityLabel(opponentZone)} time)</p>}
                       </div>
-                    ))}
-                  </div>
-                  {isProposer && <p className="muted">Your opponent can confirm one of these options. Keep discussing in the private Discord thread.</p>}
+                      {canConfirmLegacy && (
+                        <button className="btn btn-primary" type="button" disabled={busy}
+                          onClick={() => void sendAction({ action: 'confirm', schedule_id: schedule.schedule_id, slot_utc: slot })}>
+                          {busy ? 'Confirming…' : 'Confirm this time'}
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  {!readOnly && iSuggestedLegacy && <p className="muted">{opponentName} can choose one of these times or share availability.</p>}
                 </div>
               )}
-              {!readOnly && proposalFormOpen && (
-              <form
-                className="scheduler-form"
-                id="scheduler-proposal-form"
-                style={{ marginTop: 20 }}
-                onSubmit={proposeTimes}
-              >
-                <div>
-                  <strong>Propose times</strong>
-                  <p className="muted" style={{ margin: '4px 0 0', fontSize: 12 }}>
-                    Times are sent as UTC and shown using your local zone: {timezone}.
-                    {proposalWindowOpen && latestAllowed ? ` Latest allowed: ${displayTime(latestAllowed, timezone)}.` : ''}
-                  </p>
-                </div>
-                <div className="scheduler-slot-grid">
-                  {slots.map((slot, index) => (
-                    <label key={index}>Option {index + 1}
-                      <input
-                        type="datetime-local"
-                        min={localDateTimeValue(new Date(Date.now() + 60_000).toISOString())}
-                        max={latestAllowed ? localDateTimeValue(latestAllowed) : undefined}
-                        value={slot}
-                        onChange={(event) => setSlots((current) => current.map((value, i) => i === index ? event.target.value : value))}
-                      />
-                    </label>
+
+              {exactSlot && (
+                <div className={`scheduler-step ${canConfirmExact ? 'scheduler-step--active' : ''}`}>
+                  <h3>{readOnly ? 'Suggested start time' : canConfirmExact ? `${opponentName} picked a start time` : 'Start time you picked'}</h3>
+                  {(readOnly ? web.slots_utc : [exactSlot]).filter(Boolean).map((slot) => (
+                    <div key={slot}>
+                      <p className="scheduler-big-time">{shortTime(slot, myZone)} <span className="muted">your time</span></p>
+                      {!readOnly && opponentZone && opponentZone !== myZone && <p className="muted">{opponentName}: {shortTime(slot, opponentZone)} ({cityLabel(opponentZone)} time)</p>}
+                      {canConfirmExact ? (
+                        <button className="btn btn-primary" type="button" disabled={busy}
+                          onClick={() => void sendAction({ action: 'confirm', schedule_id: schedule.schedule_id, slot_utc: slot })}>
+                          {busy ? 'Confirming…' : 'Confirm this time'}
+                        </button>
+                      ) : !readOnly && <p className="muted">{opponentName} can confirm it here or with one tap in Discord.</p>}
+                    </div>
                   ))}
                 </div>
-                <div className="scheduler-action-row">
-                  <button className="btn btn-primary" type="submit" disabled={busy || !proposalWindowOpen}>{busy ? 'Sending…' : 'Send time options'}</button>
-                </div>
-              </form>
               )}
-              {!readOnly && canRequestExtension && extensionFormOpen && (
-                <form
-                  className="scheduler-form"
-                  id="scheduler-extension-form"
-                  style={{ marginTop: 20 }}
-                  onSubmit={requestExtension}
-                >
-                  <div>
-                    <strong>{extension.status === 'rejected' ? 'Request another extension' : 'Need more time?'}</strong>
-                    <p className="muted" style={{ margin: '4px 0 0', fontSize: 12 }}>
-                      The usual extension window ends two days after the draw deadline. You can agree a time without waiting for approval; admins are notified and may reject the extension.
-                    </p>
+
+              {!readOnly && (
+                <>
+                  <div className="scheduler-step">
+                    <h3>{opponentName}&apos;s availability</h3>
+                    {theirWindows.length > 0 && !iSuggested && <p className="muted">Shown in your time. Tap a start inside one of the windows.</p>}
+                    {theirWindows.length === 0 && <p className="muted">{opponentName} hasn&apos;t shared availability yet. Share yours below and they can pick from it.</p>}
+                    {theirWindows.map((window) => {
+                      const starts = startOptionsInWindow(window, new Date(), latestDate);
+                      return (
+                        <div className="scheduler-their-window" key={window.start.toISOString()}>
+                          <div>
+                            <strong>{windowInZoneText(window, myZone)}</strong>
+                            {opponentZone && opponentZone !== myZone && <span className="muted"> · {opponentName}: {windowInZoneText(window, opponentZone, false)}</span>}
+                          </div>
+                          {!iSuggested && starts.length > 0 && (
+                            <div className="scheduler-start-grid" role="group" aria-label={`Start times in ${windowInZoneText(window, myZone)}`}>
+                              {starts.map((start) => {
+                                const value = start.toISOString();
+                                return (
+                                  <button key={value} type="button" aria-pressed={selectedStart === value}
+                                    className={`scheduler-chip ${selectedStart === value ? 'scheduler-chip--on' : ''}`}
+                                    onClick={() => setSelectedStart(selectedStart === value ? null : value)}>
+                                    {clock(start, myZone)}
+                                    {opponentZone && opponentZone !== myZone && <small>{clock(start, opponentZone)} theirs</small>}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                          {!starts.length && <p className="muted">This window has passed.</p>}
+                        </div>
+                      );
+                    })}
+                    {selectedStart && (
+                      <div className="scheduler-action-row" style={{ marginTop: 12 }}>
+                        <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void sendStart()}>
+                          {busy ? 'Sending…' : `Send ${shortTime(selectedStart, myZone)}`}
+                        </button>
+                        <span className="muted">{opponentName} confirms with one tap.</span>
+                      </div>
+                    )}
                   </div>
-                  <label>
-                    Reason for the extension
-                    <textarea
-                      value={extensionReason}
-                      onChange={(event) => setExtensionReason(event.target.value)}
-                      minLength={10}
-                      maxLength={500}
-                      required
-                      rows={3}
-                      placeholder="Explain why you need more time"
-                    />
-                  </label>
-                  <div className="scheduler-action-row">
-                    <button className="btn btn-ghost" type="submit" disabled={busy}>
-                      {busy ? 'Sending…' : 'Request extension'}
-                    </button>
+
+                  <div className="scheduler-step">
+                    <div className="scheduler-step-head">
+                      <h3>Your availability</h3>
+                      {!plannerOpen && (
+                        <button className="btn btn-ghost btn-sm" type="button" disabled={!windowOpen} onClick={() => setPlannerOpen(true)}>
+                          {myWindows.length ? 'Update availability' : 'Share availability'}
+                        </button>
+                      )}
+                    </div>
+                    {!plannerOpen && (
+                      <WindowList windows={myWindows} ownerZone={myZone} otherZone={opponentZone} otherName={opponentName}
+                        emptyText="You haven't shared any windows yet." />
+                    )}
+                    {plannerOpen && latestAllowed && (
+                      <AvailabilityPlanner
+                        opponentName={opponentName}
+                        opponentZone={opponentZone ?? ''}
+                        opponentZoneHint={opponent?.zone_hint}
+                        initialZone={myZone}
+                        latest={latestAllowed}
+                        existing={byUser[viewerDiscordId]?.windows}
+                        submitLabel="Share availability"
+                        busy={busy}
+                        onSubmit={shareWindows}
+                        onCancel={() => setPlannerOpen(false)}
+                      />
+                    )}
+                    {!windowOpen && <p className="muted">The deadline has passed. Request an extension to open a new window.</p>}
                   </div>
-                </form>
+
+                  {canRequestExtension && (
+                    <div className="scheduler-step">
+                      <div className="scheduler-step-head">
+                        <h3>Need more time?</h3>
+                        <button className="btn btn-ghost btn-sm" type="button" aria-expanded={extensionFormOpen} onClick={() => setExtensionFormOpen((open) => !open)}>
+                          {extensionFormOpen ? 'Cancel' : 'Request extension'}
+                        </button>
+                      </div>
+                      {extensionFormOpen && (
+                        <form className="scheduler-form" onSubmit={requestExtension}>
+                          <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+                            The usual extension window ends two days after the draw deadline. You can agree a time without waiting for approval; admins are notified and may reject the extension.
+                          </p>
+                          <label>Reason for the extension
+                            <textarea value={extensionReason} onChange={(event) => setExtensionReason(event.target.value)} minLength={10} maxLength={500} required rows={3} placeholder="Explain why you need more time" />
+                          </label>
+                          <div className="scheduler-action-row">
+                            <button className="btn btn-ghost" type="submit" disabled={busy}>{busy ? 'Sending…' : 'Request extension'}</button>
+                          </div>
+                        </form>
+                      )}
+                    </div>
+                  )}
+                </>
               )}
             </>
           )}
@@ -421,15 +478,27 @@ export default function MatchSchedulerDetail({ initialSchedule, viewerDiscordId,
 
         <aside className="scheduler-stack">
           <div className="scheduler-discord-note">
-            <strong>{readOnly ? 'Staff review' : 'Discord stays central'}</strong>
+            <strong>{readOnly ? 'Staff review' : 'Same schedule in Discord'}</strong>
             {readOnly
               ? 'This page displays shared schedule details. Player actions remain limited to the participants.'
-              : 'Use the private match conversation to talk through availability and details. This page refreshes the shared schedule automatically, so either participant can propose or confirm here.'}
+              : 'Everything here is also in your private Discord thread, with the same buttons: Share availability, Pick a start time, Confirm. This page updates by itself.'}
             {schedule.thread_url && <p><a className="scheduler-inline-link" href={schedule.thread_url} target="_blank" rel="noreferrer">Open private Discord thread</a></p>}
           </div>
           <div className="scheduler-detail-card">
-            <div className="scheduler-heading"><div><h2>Participants</h2><p>Only these players can coordinate this match.</p></div></div>
-            {schedule.players.map((player, index) => <div className="scheduler-match" key={player} style={{ marginTop: 9, padding: 12 }}><span className="scheduler-pill">{index === 0 ? 'Player 1' : 'Player 2'}</span><strong>{player}</strong></div>)}
+            <div className="scheduler-heading"><div><h2>{readOnly ? 'Players' : 'Players'}</h2><p>Only these players can coordinate this match.</p></div></div>
+            {participants.length > 0
+              ? participants.map((participant) => (
+                <div className="scheduler-player" key={participant.user_id ?? participant.name}>
+                  <div><strong>{participant.name}</strong><div className="muted">{validZone(participant.timezone) ? `${cityLabel(participant.timezone)} time` : 'Timezone not set yet'}</div></div>
+                  {!readOnly && <span className="scheduler-pill">{participant.user_id === viewerDiscordId ? 'You' : 'Opponent'}</span>}
+                </div>
+              ))
+              : schedule.players.map((player, index) => (
+                <div className="scheduler-player" key={player}>
+                  <div><strong>{player}</strong></div>
+                  <span className="scheduler-pill">Player {index + 1}</span>
+                </div>
+              ))}
           </div>
         </aside>
       </div>

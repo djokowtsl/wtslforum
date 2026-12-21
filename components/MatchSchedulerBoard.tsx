@@ -3,7 +3,9 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import AvailabilityPlanner from '@/components/AvailabilityPlanner';
 import type { CoreMatchSchedulerOpenMatch, CoreMatchSchedulerRecord, CoreMatchSchedulerState } from '@/lib/wtsl-core';
+import type { UtcWindow } from '@/lib/match-scheduler-time';
 
 type Props = { state: CoreMatchSchedulerState; highlightedTournament?: string; highlightedMatch?: string };
 
@@ -12,55 +14,14 @@ function dateLabel(value: string) {
   return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
 
-function localDateTimeValue(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
-    .toISOString()
-    .slice(0, 16);
-}
-
 function MatchCard({ match, highlighted }: { match: CoreMatchSchedulerOpenMatch; highlighted: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [availabilityPromptOpen, setAvailabilityPromptOpen] = useState(false);
-  const [availabilityWindows, setAvailabilityWindows] = useState([{ start: '', end: '' }]);
+  const [plannerOpen, setPlannerOpen] = useState(false);
   const schedule = match.schedule;
 
-  async function createSchedule(skipAvailability = false) {
-    let windows: { start_utc: string; end_utc: string }[] = [];
-    if (!skipAvailability) {
-      const entered = availabilityWindows.filter((window) => window.start || window.end);
-      if (entered.some((window) => !window.start || !window.end)) {
-        setError('Enter both a start and end for each availability window.');
-        return;
-      }
-      for (const window of entered) {
-        const start = new Date(window.start);
-        const end = new Date(window.end);
-        if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) {
-          setError('Enter valid start and end times.');
-          return;
-        }
-        if (start.getTime() <= Date.now()) {
-          setError('Availability windows must start in the future.');
-          return;
-        }
-        if (end.getTime() - start.getTime() < 3 * 60 * 60 * 1000) {
-          setError('Each availability window must be at least 3 hours.');
-          return;
-        }
-        windows.push({
-          start_utc: start.toISOString(),
-          end_utc: end.toISOString(),
-        });
-      }
-      if (windows.length === 0) {
-        setError('Add a window or choose “Skip for now.”');
-        return;
-      }
-    }
+  async function createSchedule(windows: UtcWindow[], zone: string) {
     setBusy(true);
     setError('');
     try {
@@ -71,7 +32,7 @@ function MatchCard({ match, highlighted }: { match: CoreMatchSchedulerOpenMatch;
           action: 'create',
           tournament_id: match.tournament_id,
           match_id: match.match_id,
-          availability_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+          availability_timezone: zone,
           availability_windows: windows,
         }),
       });
@@ -79,11 +40,13 @@ function MatchCard({ match, highlighted }: { match: CoreMatchSchedulerOpenMatch;
       if (!response.ok || !result.ok) throw new Error(result.error || result.message || 'Could not open a schedule. Try again.');
       if (result.schedule?.schedule_id) {
         router.push(`/match-scheduler/${encodeURIComponent(result.schedule.schedule_id)}`);
-        return;
+        return true;
       }
       router.refresh();
+      return true;
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'The scheduler is temporarily unavailable.');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -111,106 +74,34 @@ function MatchCard({ match, highlighted }: { match: CoreMatchSchedulerOpenMatch;
           <button
             className="btn btn-primary btn-sm"
             type="button"
-            onClick={() => {
-              setError('');
-              setAvailabilityPromptOpen(true);
-            }}
-            disabled={busy || !match.opponent_verified}
+            onClick={() => { setError(''); setPlannerOpen(true); }}
+            disabled={busy || !match.opponent_verified || plannerOpen}
           >
             {match.opponent_verified ? 'Schedule this match' : 'Waiting for verification'}
           </button>
         )}
         {match.draw_url && <a className="btn btn-ghost btn-sm" href={match.draw_url} target="_blank" rel="noreferrer">View draw</a>}
       </div>
-      {!schedule && availabilityPromptOpen && (
-        <form
-          className="scheduler-form scheduler-availability-prompt"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void createSchedule();
-          }}
-        >
+      {!schedule && plannerOpen && (
+        <div className="scheduler-form scheduler-availability-prompt">
           <div>
-            <strong>Share your availability</strong>
+            <strong>When can you play?</strong>
             <p className="muted" style={{ margin: '4px 0 0', fontSize: 12 }}>
-              Optional. Each window must be at least 3 hours and uses your
-              device’s local time. Leave it blank and choose “Skip for now” to
-              continue with <em>Availability: None Provided</em>.
+              Optional, but it&apos;s the quickest way to agree a time: {match.opponent_name || 'your opponent'} can pick a start inside your windows with one tap.
             </p>
           </div>
-          {availabilityWindows.map((window, index) => (
-            <div className="scheduler-availability-window" key={index}>
-              <label>
-                Window {index + 1} start
-                <input
-                  type="datetime-local"
-                  min={localDateTimeValue(new Date(Date.now() + 60_000).toISOString())}
-                  value={window.start}
-                  onChange={(event) => setAvailabilityWindows((current) =>
-                    current.map((item, itemIndex) => itemIndex === index
-                      ? { ...item, start: event.target.value }
-                      : item))}
-                />
-              </label>
-              <label>
-                End
-                <input
-                  type="datetime-local"
-                  min={window.start || localDateTimeValue(new Date(Date.now() + 60_000).toISOString())}
-                  value={window.end}
-                  onChange={(event) => setAvailabilityWindows((current) =>
-                    current.map((item, itemIndex) => itemIndex === index
-                      ? { ...item, end: event.target.value }
-                      : item))}
-                />
-              </label>
-              {availabilityWindows.length > 1 && (
-                <button
-                  className="btn btn-ghost btn-sm"
-                  type="button"
-                  aria-label={`Remove availability window ${index + 1}`}
-                  onClick={() => setAvailabilityWindows((current) =>
-                    current.filter((_, itemIndex) => itemIndex !== index))}
-                >
-                  Remove
-                </button>
-              )}
-            </div>
-          ))}
-          {availabilityWindows.length < 5 && (
-            <button
-              className="btn btn-ghost btn-sm"
-              type="button"
-              onClick={() => setAvailabilityWindows((current) => [
-                ...current,
-                { start: '', end: '' },
-              ])}
-            >
-              Add another window
-            </button>
-          )}
-          <div className="scheduler-action-row">
-            <button className="btn btn-primary btn-sm" type="submit" disabled={busy}>
-              {busy ? 'Opening…' : 'Create schedule'}
-            </button>
-            <button
-              className="btn btn-ghost btn-sm"
-              type="button"
-              onClick={() => void createSchedule(true)}
-              disabled={busy}
-            >
-              {busy ? 'Opening…' : 'Skip for now'}
-            </button>
-            <button
-              className="btn btn-ghost btn-sm"
-              type="button"
-              onClick={() => setAvailabilityPromptOpen(false)}
-              disabled={busy}
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
+          <AvailabilityPlanner
+            opponentName={match.opponent_name || 'your opponent'}
+            opponentZone={match.opponent_timezone}
+            opponentZoneHint={match.opponent_zone_hint}
+            latest={match.deadline}
+            submitLabel="Open schedule and share"
+            busy={busy}
+            onSubmit={createSchedule}
+            onSkip={() => void createSchedule([], '')}
+            onCancel={() => setPlannerOpen(false)}
+          />
+        </div>
       )}
     </article>
   );
@@ -233,8 +124,10 @@ function ScheduleCard({ schedule }: { schedule: CoreMatchSchedulerRecord }) {
             : web.status === 'confirmed'
               ? `Confirmed · ${dateLabel(web.confirmed_slot_utc)}`
               : web.slots_utc.length
-                ? `${web.slots_utc.length} time${web.slots_utc.length === 1 ? '' : 's'} proposed`
-                : 'Waiting for a time proposal';
+                 ? `Start time suggested · ${dateLabel(web.slots_utc[0])}`
+                 : Object.keys(web.availability_by_user ?? {}).length
+                   ? 'Availability shared · pick a start time'
+                   : 'Waiting for availability';
   return (
     <article className="scheduler-match">
       <div className="scheduler-match-main">
@@ -267,7 +160,7 @@ export default function MatchSchedulerBoard({ state, highlightedTournament, high
     <main className="scheduler-page">
       <div className="scheduler-intro">
         <span className="scheduler-pill scheduler-pill--verified">Official draw</span>
-        <div><strong>Coordinate here. Keep the conversation in Discord.</strong> Propose a few options, then confirm the agreed time in this schedule. Your private match thread remains the place for discussion.</div>
+        <div><strong>Share when you can play, in your own time.</strong> Your opponent sees each window in their time, picks a start, and you confirm with one tap — here or in Discord.</div>
       </div>
 
       {state.verified ? (

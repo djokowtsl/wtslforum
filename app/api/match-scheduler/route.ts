@@ -14,12 +14,26 @@ const schedulerAction = z.discriminatedUnion('action', [
     availability_windows: z.array(z.object({
       start_utc: z.string().trim().min(10).max(50),
       end_utc: z.string().trim().min(10).max(50),
-    })).max(5).optional(),
+    })).max(9).optional(),
   }),
   z.object({
     action: z.literal('propose'),
     schedule_id: z.string().trim().min(1).max(50),
-    slots: z.array(z.string().trim().min(10).max(50)).min(1).max(3),
+    windows: z.array(z.object({
+      start_utc: z.string().trim().min(10).max(50),
+      end_utc: z.string().trim().min(10).max(50),
+    })).min(1).max(9),
+    timezone: z.string().trim().min(1).max(80),
+  }),
+  z.object({
+    action: z.literal('propose_exact_time'),
+    schedule_id: z.string().trim().min(1).max(50),
+    slot_utc: z.string().trim().min(10).max(50),
+    timezone: z.string().trim().min(1).max(80),
+  }),
+  z.object({
+    action: z.literal('set_timezone'),
+    schedule_id: z.string().trim().min(1).max(50),
     timezone: z.string().trim().min(1).max(80),
   }),
   z.object({
