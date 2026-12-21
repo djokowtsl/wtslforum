@@ -29,6 +29,8 @@ const jsxRuntime = {
   jsxs: (type, props) => ({ type, props }),
 };
 
+const schedulerTime = loadModule('lib/match-scheduler-time.ts', {});
+
 function rawSchedule(overrides = {}) {
   return {
     schedule_id: 'MS-TEST-ABC123',
@@ -111,6 +113,7 @@ function rawSchedule(overrides = {}) {
 test('admin schedule serialization omits private identifiers and test fixtures', () => {
   const { serializeAdminMatchSchedule } = loadModule('lib/matchSchedulerAdmin.ts', {
     './wtsl-core': { wtslCore: { matchSchedules: async () => [] } },
+    './match-scheduler-time': schedulerTime,
   });
   const schedule = serializeAdminMatchSchedule(rawSchedule());
 
@@ -132,6 +135,7 @@ test('admin schedule serialization omits private identifiers and test fixtures',
 
 test('admin schedule helpers return newest real schedules and support detail lookup', async () => {
   const { getAdminMatchSchedules, getAdminMatchSchedule } = loadModule('lib/matchSchedulerAdmin.ts', {
+    './match-scheduler-time': schedulerTime,
     './wtsl-core': {
       wtslCore: {
         matchSchedules: async () => [
@@ -235,6 +239,7 @@ test('non-admin direct links never use the admin schedule fallback', async () =>
 test('read-only schedule detail shows availability but renders no actions', () => {
   const { serializeAdminMatchSchedule } = loadModule('lib/matchSchedulerAdmin.ts', {
     './wtsl-core': { wtslCore: { matchSchedules: async () => [] } },
+    './match-scheduler-time': schedulerTime,
   });
   const Link = ({ href, children, ...props }) => React.createElement('a', { href, ...props }, children);
   const detail = loadModule('components/MatchSchedulerDetail.tsx', {
@@ -242,6 +247,8 @@ test('read-only schedule detail shows availability but renders no actions', () =
     'next/navigation': { useRouter: () => ({ refresh() {} }) },
     react: React,
     'react/jsx-runtime': require('react/jsx-runtime'),
+    '@/components/AvailabilityPlanner': () => null,
+    '@/lib/match-scheduler-time': schedulerTime,
   }).default;
   const schedule = serializeAdminMatchSchedule(rawSchedule());
   const html = renderToStaticMarkup(React.createElement(detail, {
@@ -251,7 +258,92 @@ test('read-only schedule detail shows availability but renders no actions', () =
   }));
 
   assert.match(html, /Read-only staff view/);
-  assert.match(html, /Shared availability · Player One/);
+  assert.match(html, /Player One/);
   assert.equal((html.match(/<button\b/g) ?? []).length, 0);
   assert.equal(html.includes('Open private Discord thread'), false);
+});
+
+test('participants can pick a start inside the other player’s shared window', () => {
+  const Link = ({ href, children, ...props }) => React.createElement('a', { href, ...props }, children);
+  const detail = loadModule('components/MatchSchedulerDetail.tsx', {
+    'next/link': Link,
+    'next/navigation': { useRouter: () => ({ refresh() {} }) },
+    react: React,
+    'react/jsx-runtime': require('react/jsx-runtime'),
+    '@/components/AvailabilityPlanner': () => null,
+    '@/lib/match-scheduler-time': schedulerTime,
+  }).default;
+  const schedule = {
+    schedule_id: 'MS-TEST-ABC123',
+    tournament: 'Orleans',
+    round: 'Quarter-final',
+    status: 'active',
+    players: ['Player One', 'Player Two'],
+    deadline: '2026-12-27T23:59:00Z',
+    draw_url: '',
+    thread_url: '',
+    availability: { submitted_by_name: 'Player One', timezone: 'Europe/London', windows: [] },
+    participants: [
+      { name: 'Player One', user_id: '12345', timezone: 'Europe/London' },
+      { name: 'Player Two', user_id: '67890', timezone: 'America/New_York' },
+    ],
+    web_scheduler: {
+      status: 'pending',
+      proposed_by_user_id: null,
+      proposed_by_name: '',
+      proposed_at: '',
+      timezone: '',
+      slots_utc: [],
+      availability_by_user: {
+        '67890': {
+          submitted_by_name: 'Player Two',
+          submitted_at: '2026-12-21T08:00:00Z',
+          timezone: 'America/New_York',
+          windows: [{
+            start_utc: '2026-12-22T10:00:00Z',
+            end_utc: '2026-12-22T14:00:00Z',
+          }],
+        },
+      },
+      confirmed_slot_utc: '',
+      confirmed_by_user_id: null,
+      confirmed_by_name: '',
+      confirmed_at: '',
+      revision: 0,
+      extension: {
+        status: 'none',
+        requested_by_user_id: null,
+        requested_by_name: '',
+        requested_at: '',
+        reason: '',
+        latest_allowed_utc: '',
+        revision: 0,
+      },
+    },
+  };
+  const html = renderToStaticMarkup(React.createElement(detail, {
+    initialSchedule: schedule,
+    viewerDiscordId: '12345',
+  }));
+
+  assert.match(html, /Your turn: pick a start/);
+  assert.match(html, /Player Two shared availability/);
+  assert.match(html, /scheduler-start-grid/);
+  assert.match(html, /5:30 am/);
+
+  const legacySchedule = {
+    ...schedule,
+    web_scheduler: {
+      ...schedule.web_scheduler,
+      proposed_by_user_id: '67890',
+      slots_utc: ['2026-12-22T11:00:00Z', '2026-12-22T13:00:00Z'],
+    },
+  };
+  const legacyHtml = renderToStaticMarkup(React.createElement(detail, {
+    initialSchedule: legacySchedule,
+    viewerDiscordId: '12345',
+  }));
+  assert.match(legacyHtml, /Your turn: choose/);
+  assert.match(legacyHtml, /Player Two suggested times/);
+  assert.equal((legacyHtml.match(/Confirm this time/g) ?? []).length, 2);
 });

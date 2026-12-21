@@ -5,6 +5,7 @@ import {
   type CoreMatchSchedulerStoredRecord,
   type CoreMatchSchedulerWebState,
 } from './wtsl-core';
+import { MAX_WINDOWS } from './match-scheduler-time';
 
 type Data = Record<string, unknown>;
 
@@ -49,7 +50,7 @@ function safeHttpsUrl(value: unknown): string {
   }
 }
 
-function safeWindows(value: unknown, limit = 5): CoreMatchSchedulerAvailabilityWindow[] {
+function safeWindows(value: unknown, limit = MAX_WINDOWS): CoreMatchSchedulerAvailabilityWindow[] {
   if (!Array.isArray(value)) return [];
   return value.slice(0, limit).flatMap((item) => {
     const window = asData(item);

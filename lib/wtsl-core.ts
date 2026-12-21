@@ -226,23 +226,34 @@ export type CoreMatchSchedulerWebState = {
   proposed_at: string;
   timezone: string;
   slots_utc: string[];
-  availability_by_user?: Record<string, {
-    submitted_by_name: string;
-    submitted_at: string;
-    timezone: string;
-    windows: CoreMatchSchedulerAvailabilityWindow[];
-  }>;
+  availability_by_user?: Record<string, CoreMatchSchedulerUserAvailability>;
   confirmed_slot_utc: string;
   confirmed_by_user_id: string | null;
   confirmed_by_name: string;
   confirmed_at: string;
   revision: number;
   extension: CoreMatchSchedulerExtensionState;
+  exact_time_window_owner_id?: string | null;
 };
 
 export type CoreMatchSchedulerAvailabilityWindow = {
   start_utc: string;
   end_utc: string;
+};
+
+export type CoreMatchSchedulerUserAvailability = {
+  user_id?: string;
+  submitted_by_name: string;
+  submitted_at: string;
+  timezone: string;
+  windows: CoreMatchSchedulerAvailabilityWindow[];
+};
+
+export type CoreMatchSchedulerParticipant = {
+  name: string;
+  user_id: string | null;
+  timezone: string;
+  zone_hint?: string;
 };
 
 export type CoreMatchSchedulerAvailability = {
@@ -266,6 +277,7 @@ export type CoreMatchSchedulerRecord = {
   created_at: string;
   availability: CoreMatchSchedulerAvailability;
   web_scheduler: CoreMatchSchedulerWebState;
+  participants?: CoreMatchSchedulerParticipant[];
 };
 
 export type CoreMatchSchedulerStoredRecord = {
@@ -293,6 +305,9 @@ export type CoreMatchSchedulerOpenMatch = {
   deadline: string;
   draw_url: string;
   opponent_verified: boolean;
+  opponent_timezone?: string;
+  opponent_name?: string;
+  opponent_zone_hint?: string;
   schedule: CoreMatchSchedulerRecord | null;
 };
 
@@ -313,7 +328,18 @@ export type CoreMatchSchedulerAction =
   | {
       action: 'propose';
       schedule_id: string;
-      slots: string[];
+      windows: CoreMatchSchedulerAvailabilityWindow[];
+      timezone: string;
+    }
+  | {
+      action: 'propose_exact_time';
+      schedule_id: string;
+      slot_utc: string;
+      timezone: string;
+    }
+  | {
+      action: 'set_timezone';
+      schedule_id: string;
       timezone: string;
     }
   | {
