@@ -31,6 +31,7 @@ import {
   type NativeMotionStroke,
 } from '@/lib/nativeMotionCatalogData';
 import { fetchNativeMotionAsset } from '@/lib/nativeMotionFetch';
+import { dmoReconcileSavedCharacterPicks } from '@/lib/dmoCharacterAnimations.mjs';
 import type { BundledMotionSource } from './DmoBundledGroundstroke';
 
 type SourcePair = readonly [BundledMotionSource | null, BundledMotionSource | null];
@@ -200,10 +201,18 @@ export function useNativePlayerMotions({
               : {},
           ]
           : [{}, {}];
+        const characters = [characterOne, characterTwo] as const;
         const profilePicks = selected.map((profile, index) => (
           profile?.automaticFallback
             ? mergeNativeMotionPicks(profile.clips, automaticPicks[index])
-            : mergeNativeMotionPicks(automaticPicks[index], profile?.clips)
+            : mergeNativeMotionPicks(
+              automaticPicks[index],
+              // A profile saved before a WTSL update follows the new roster
+              // animations for the strokes the update changed.
+              characters[index] && profile
+                ? dmoReconcileSavedCharacterPicks(motionCatalog, characters[index], profile.clips)
+                : profile?.clips,
+            )
         )) as [NativeMotionPicks, NativeMotionPicks];
         const chosenPicks: [NativeMotionPicks, NativeMotionPicks] = [
           mergeNativeMotionPicks(profilePicks[0], direct[orderOne]),

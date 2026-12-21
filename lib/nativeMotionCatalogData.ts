@@ -1,4 +1,5 @@
 import type { BundledRigSchema } from './dmoBundledMotion.mjs';
+import { dmoRosterCharacterClips } from './dmoCharacterAnimations.mjs';
 
 export const NATIVE_MOTION_AUTOMATIC_PROFILE_KEY = '__automatic_stream_fallback__';
 export const NATIVE_MOTION_STROKES = ['forehand', 'backhand', 'serve', 'slice-forehand', 'slice-backhand'] as const;
@@ -150,7 +151,9 @@ function clipSupportsNamedStroke(clip: NativeMotionCatalogClip, stroke: NativeMo
 }
 
 /**
- * Suggest one character-specific, non-acceleration clip per available stroke.
+ * Suggest one character-specific, non-acceleration clip per available stroke:
+ * the XKT(WTSL) roster's animation when it is bundled, otherwise the best
+ * clip named after the character.
  * The catalog's `acceleration` field links a regular clip to its faster
  * counterpart, so only `accelerationVariant` identifies the variant itself.
  */
@@ -164,7 +167,7 @@ export function nativeMotionCharacterDefaults(
       .replace(/\b(classic|master|pro|retro|prime|custom)\b/gi, ' '),
   ).filter((word) => word.length >= 3);
   const surname = identity.at(-1);
-  if (!surname) return {};
+  if (!surname) return dmoRosterCharacterClips(catalog, characterName) as NativeMotionCharacterDefaults;
 
   const candidates = catalog.clips.flatMap((clip) => {
     if (clip.hidden || isAccelerationClip(clip)) return [];
@@ -186,7 +189,14 @@ export function nativeMotionCharacterDefaults(
   });
 
   const defaults: NativeMotionCharacterDefaults = {};
+  // The XKT(WTSL) roster's own animations come first: they are what the
+  // character plays in the game.
+  const roster = dmoRosterCharacterClips(catalog, characterName) as NativeMotionCharacterDefaults;
   for (const stroke of NATIVE_MOTION_STROKES) {
+    if (roster[stroke]) {
+      defaults[stroke] = roster[stroke];
+      continue;
+    }
     const chosen = candidates
       .filter(({ clip }) => (
         nativeMotionClipSupportsStroke(clip, stroke)
