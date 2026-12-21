@@ -116,6 +116,33 @@ export function serializeAdminMatchSchedule(
   const slots = Array.isArray(webState.slots_utc)
     ? webState.slots_utc.slice(0, 3).map(isoDate).filter(Boolean)
     : [];
+  const declinedProposals = Array.isArray(webState.declined_proposals)
+    ? webState.declined_proposals.slice(-20).flatMap((value) => {
+      const declined = asData(value);
+      const proposedId = text(declined.proposed_by_user_id);
+      const declinedId = text(declined.declined_by_user_id);
+      const proposedKey = proposedId === playerOneId
+        ? 'player-1'
+        : proposedId === playerTwoId ? 'player-2' : '';
+      const declinedKey = declinedId === playerOneId
+        ? 'player-1'
+        : declinedId === playerTwoId ? 'player-2' : '';
+      const declinedAt = isoDate(declined.declined_at);
+      if (!proposedKey || !declinedKey || proposedKey === declinedKey || !declinedAt) return [];
+      return [{
+        proposed_by_user_id: proposedKey,
+        proposed_by_name: text(declined.proposed_by_name)
+          || (proposedKey === 'player-1' ? text(record.player_one) : text(record.player_two)),
+        declined_by_user_id: declinedKey,
+        declined_by_name: text(declined.declined_by_name)
+          || (declinedKey === 'player-1' ? text(record.player_one) : text(record.player_two)),
+        declined_at: declinedAt,
+        slots_utc: Array.isArray(declined.slots_utc)
+          ? declined.slots_utc.slice(0, 3).map(isoDate).filter(Boolean)
+          : [],
+      }];
+    })
+    : [];
   const extensionState: CoreMatchSchedulerWebState['extension'] = {
     status: extensionStatus(extension.status),
     requested_by_user_id: null,
@@ -142,6 +169,7 @@ export function serializeAdminMatchSchedule(
     timezone: text(webState.timezone) || 'UTC',
     slots_utc: slots,
     availability_by_user: availabilityByUser,
+    declined_proposals: declinedProposals,
     confirmed_slot_utc: isoDate(webState.confirmed_slot_utc),
     confirmed_by_user_id: null,
     confirmed_by_name: text(webState.confirmed_by_name),

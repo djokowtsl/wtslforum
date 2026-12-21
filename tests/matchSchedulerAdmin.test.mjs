@@ -236,6 +236,47 @@ test('non-admin direct links never use the admin schedule fallback', async () =>
   assert.equal(result.type, jsxRuntime.Fragment);
 });
 
+test('Forum route accepts an explicit decline-and-availability counter-offer', async () => {
+  const calls = [];
+  const route = loadModule('app/api/match-scheduler/route.ts', {
+    'next/server': {
+      NextResponse: {
+        json: (body, options = {}) => ({
+          body,
+          status: options.status ?? 200,
+        }),
+      },
+    },
+    zod: require('zod'),
+    '@/lib/auth': { getSession: async () => ({ discordId: '12345' }) },
+    '@/lib/wtsl-core': {
+      wtslCore: {
+        matchSchedulerAction: async (discordId, action) => {
+          calls.push({ discordId, action });
+          return { ok: true };
+        },
+      },
+    },
+  });
+  const payload = {
+    action: 'decline_and_propose',
+    schedule_id: 'MS-TEST-ABC123',
+    timezone: 'Europe/London',
+    windows: [{
+      start_utc: '2026-12-22T12:30:00Z',
+      end_utc: '2026-12-22T14:30:00Z',
+    }],
+  };
+  const response = await route.POST({ json: async () => payload });
+  assert.equal(response.status, 200);
+  assert.deepEqual(calls, [{ discordId: '12345', action: payload }]);
+
+  const invalid = await route.POST({
+    json: async () => ({ ...payload, windows: [] }),
+  });
+  assert.equal(invalid.status, 400);
+});
+
 test('read-only schedule detail shows availability but renders no actions', () => {
   const { serializeAdminMatchSchedule } = loadModule('lib/matchSchedulerAdmin.ts', {
     './wtsl-core': { wtslCore: { matchSchedules: async () => [] } },
@@ -250,7 +291,16 @@ test('read-only schedule detail shows availability but renders no actions', () =
     '@/components/AvailabilityPlanner': () => null,
     '@/lib/match-scheduler-time': schedulerTime,
   }).default;
-  const schedule = serializeAdminMatchSchedule(rawSchedule());
+  const storedSchedule = rawSchedule();
+  storedSchedule.metadata.web_scheduler.declined_proposals = [{
+    proposed_by_user_id: 12345,
+    proposed_by_name: 'Player One',
+    declined_by_user_id: 67890,
+    declined_by_name: 'Player Two',
+    declined_at: '2026-11-17T14:00:00Z',
+    slots_utc: ['2026-11-18T11:00:00Z'],
+  }];
+  const schedule = serializeAdminMatchSchedule(storedSchedule);
   const html = renderToStaticMarkup(React.createElement(detail, {
     initialSchedule: schedule,
     viewerDiscordId: 'admin-42',
@@ -259,6 +309,10 @@ test('read-only schedule detail shows availability but renders no actions', () =
 
   assert.match(html, /Read-only staff view/);
   assert.match(html, /Player One/);
+  assert.match(html, /Declined proposed times/);
+  assert.match(html, /Player Two declined times from Player One/);
+  assert.equal(html.includes('12345'), false);
+  assert.equal(html.includes('67890'), false);
   assert.equal((html.match(/<button\b/g) ?? []).length, 0);
   assert.equal(html.includes('Open private Discord thread'), false);
 });
@@ -346,4 +400,21 @@ test('participants can pick a start inside the other player’s shared window', 
   assert.match(legacyHtml, /Your turn: choose/);
   assert.match(legacyHtml, /Player Two suggested times/);
   assert.equal((legacyHtml.match(/Confirm this time/g) ?? []).length, 2);
+  assert.match(legacyHtml, /These times don&#x27;t work/);
+
+  const exactSchedule = {
+    ...schedule,
+    web_scheduler: {
+      ...schedule.web_scheduler,
+      proposed_by_user_id: '67890',
+      proposed_by_name: 'Player Two',
+      slots_utc: ['2026-12-22T11:00:00Z'],
+      exact_time_window_owner_id: '12345',
+    },
+  };
+  const exactHtml = renderToStaticMarkup(React.createElement(detail, {
+    initialSchedule: exactSchedule,
+    viewerDiscordId: '12345',
+  }));
+  assert.match(exactHtml, /This time doesn&#x27;t work/);
 });

@@ -227,6 +227,14 @@ export type CoreMatchSchedulerWebState = {
   timezone: string;
   slots_utc: string[];
   availability_by_user?: Record<string, CoreMatchSchedulerUserAvailability>;
+  declined_proposals?: Array<{
+    proposed_by_user_id: string | null;
+    proposed_by_name: string;
+    declined_by_user_id: string | null;
+    declined_by_name: string;
+    declined_at: string;
+    slots_utc: string[];
+  }>;
   confirmed_slot_utc: string;
   confirmed_by_user_id: string | null;
   confirmed_by_name: string;
@@ -327,6 +335,12 @@ export type CoreMatchSchedulerAction =
     }
   | {
       action: 'propose';
+      schedule_id: string;
+      windows: CoreMatchSchedulerAvailabilityWindow[];
+      timezone: string;
+    }
+  | {
+      action: 'decline_and_propose';
       schedule_id: string;
       windows: CoreMatchSchedulerAvailabilityWindow[];
       timezone: string;

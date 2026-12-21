@@ -70,6 +70,7 @@ export default function MatchSchedulerDetail({
   const [notice, setNotice] = useState('');
   const [detectedZone, setDetectedZone] = useState('UTC');
   const [plannerOpen, setPlannerOpen] = useState(false);
+  const [decliningProposal, setDecliningProposal] = useState(false);
   const [selectedStart, setSelectedStart] = useState<string | null>(null);
   const [extensionReason, setExtensionReason] = useState('');
   const [extensionFormOpen, setExtensionFormOpen] = useState(false);
@@ -105,6 +106,9 @@ export default function MatchSchedulerDetail({
   const canConfirmLegacy = !readOnly && legacySlots.length > 0 && !iSuggestedLegacy;
   const canConfirmExact = !readOnly && Boolean(exactSlot) && !iSuggested
     && (!web.exact_time_window_owner_id || web.exact_time_window_owner_id === viewerDiscordId);
+  const canDeclineProposal = !readOnly && !closed && web.status !== 'confirmed'
+    && web.slots_utc.length > 0 && Boolean(web.proposed_by_user_id)
+    && web.proposed_by_user_id !== viewerDiscordId;
 
   useEffect(() => {
     const zone = browserZone();
@@ -186,9 +190,22 @@ export default function MatchSchedulerDetail({
   }
 
   async function shareWindows(windows: UtcWindow[], zone: string) {
-    const saved = await sendAction({ action: 'propose', schedule_id: schedule.schedule_id, windows, timezone: zone });
-    if (saved) setPlannerOpen(false);
+    const saved = await sendAction({
+      action: decliningProposal ? 'decline_and_propose' : 'propose',
+      schedule_id: schedule.schedule_id,
+      windows,
+      timezone: zone,
+    });
+    if (saved) {
+      setPlannerOpen(false);
+      setDecliningProposal(false);
+    }
     return saved;
+  }
+
+  function openCounterAvailability() {
+    setDecliningProposal(true);
+    setPlannerOpen(true);
   }
 
   async function sendStart() {
@@ -217,8 +234,8 @@ export default function MatchSchedulerDetail({
   }
 
   const nextStep = readOnly || closed ? '' : web.status === 'confirmed' ? ''
-    : canConfirmExact ? `${opponentName} picked a start time. Confirm it below.`
-      : canConfirmLegacy ? `${opponentName} has earlier suggested times. Choose one to confirm.`
+    : canConfirmExact ? `${opponentName} picked a start time. Confirm it below or decline it and share availability.`
+      : canConfirmLegacy ? `${opponentName} has earlier suggested times. Choose one to confirm or decline them and share availability.`
         : iSuggestedLegacy ? `Waiting for ${opponentName} to choose one of the earlier suggested times.`
       : iSuggested ? `Waiting for ${opponentName} to confirm the start time you picked.`
         : theirWindows.length ? `${opponentName} shared availability. Pick a start time inside one of their windows.`
@@ -296,6 +313,28 @@ export default function MatchSchedulerDetail({
                   </div>
                 );
               })}
+              {(web.declined_proposals ?? []).length > 0 && (
+                <>
+                  <h3 style={{ marginTop: 18 }}>Declined proposed times</h3>
+                  <ul className="scheduler-window-list">
+                    {(web.declined_proposals ?? []).slice().reverse().map((declined, index) => (
+                      <li key={`${declined.declined_at}-${index}`}>
+                        <strong>
+                          {declined.declined_by_name || 'A player'} declined times from {declined.proposed_by_name || 'their opponent'}
+                        </strong>
+                        <span className="muted">
+                          {declined.declined_at ? ` · ${displayTime(declined.declined_at, 'UTC')} UTC` : ''}
+                        </span>
+                        {declined.slots_utc.length > 0 && (
+                          <span className="muted">
+                            {' '}Options: {declined.slots_utc.map((slot) => displayTime(slot, 'UTC')).join('; ')} UTC
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </div>
           )}
 
@@ -353,6 +392,12 @@ export default function MatchSchedulerDetail({
                     </div>
                   ))}
                   {!readOnly && iSuggestedLegacy && <p className="muted">{opponentName} can choose one of these times or share availability.</p>}
+                  {canDeclineProposal && (
+                    <button className="btn btn-ghost btn-sm" type="button" disabled={busy}
+                      onClick={openCounterAvailability}>
+                      These times don&apos;t work — decline and share availability
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -369,6 +414,12 @@ export default function MatchSchedulerDetail({
                           {busy ? 'Confirming…' : 'Confirm this time'}
                         </button>
                       ) : !readOnly && <p className="muted">{opponentName} can confirm it here or with one tap in Discord.</p>}
+                      {canDeclineProposal && (
+                        <button className="btn btn-ghost btn-sm" type="button" disabled={busy}
+                          onClick={openCounterAvailability}>
+                          This time doesn&apos;t work — decline and share availability
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -422,7 +473,7 @@ export default function MatchSchedulerDetail({
                       <h3>Your availability</h3>
                       {!plannerOpen && (
                         <button className="btn btn-ghost btn-sm" type="button" disabled={!windowOpen} onClick={() => setPlannerOpen(true)}>
-                          {myWindows.length ? 'Update availability' : 'Share availability'}
+                         {myWindows.length ? 'Update availability' : 'Share availability'}
                         </button>
                       )}
                     </div>
@@ -438,10 +489,10 @@ export default function MatchSchedulerDetail({
                         initialZone={myZone}
                         latest={latestAllowed}
                         existing={byUser[viewerDiscordId]?.windows}
-                        submitLabel="Share availability"
+                        submitLabel={decliningProposal ? 'Decline times and share availability' : 'Share availability'}
                         busy={busy}
                         onSubmit={shareWindows}
-                        onCancel={() => setPlannerOpen(false)}
+                        onCancel={() => { setPlannerOpen(false); setDecliningProposal(false); }}
                       />
                     )}
                     {!windowOpen && <p className="muted">The deadline has passed. Request an extension to open a new window.</p>}

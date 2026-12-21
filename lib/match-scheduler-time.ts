@@ -14,7 +14,6 @@ export const COMFORT_TO_HOUR = 22;
 export const PLANNER_DAYS = 3;
 export const MAX_WINDOWS_PER_DAY = 3;
 export const MAX_WINDOWS = PLANNER_DAYS * MAX_WINDOWS_PER_DAY;
-export const MIN_WINDOW_MINUTES = 180;
 export const STEP_MINUTES = 30;
 export const DAY_MINUTES = 1440;
 const MINUTE = 60_000;
@@ -204,7 +203,7 @@ export function endChoices(day: string, start: number, zone: string, latest: Dat
   const result: number[] = [];
   for (let minutes = start + step; minutes <= DAY_MINUTES; minutes += step) {
     const end = localToUtc(day, minutes, zone);
-    if (end && end.getTime() - startAt.getTime() >= MIN_WINDOW_MINUTES * MINUTE && end.getTime() <= latest.getTime()) result.push(minutes);
+    if (end && end.getTime() > startAt.getTime() && end.getTime() <= latest.getTime()) result.push(minutes);
   }
   return result;
 }
@@ -231,7 +230,7 @@ export function plannerDays(zone: string, now: Date, latest: Date, firstDay?: st
       const dayStart = localToUtc(day, 0, zone) ?? now;
       reason = dayStart.getTime() >= latest.getTime()
         ? 'after the deadline'
-        : day === today ? 'too late today for a 3-hour window' : 'no 3-hour window fits before the deadline';
+        : day === today ? 'no future time remains today' : 'no future time remains before the deadline';
     }
     result.push({ day, label: dayLabel(day), open, reason });
   }
@@ -258,7 +257,6 @@ export function validateWindows(windows: Window[], zone: string, now: Date, late
     const label = `${dayLabel(localDayOf(window.start, zone))} ${clock(window.start, zone)}`;
     if (window.start.getTime() <= now.getTime()) throw new Error(`${label}: windows must start in the future.`);
     if (window.end.getTime() <= window.start.getTime()) throw new Error(`${label}: the end must be after the start.`);
-    if (window.end.getTime() - window.start.getTime() < MIN_WINDOW_MINUTES * MINUTE) throw new Error(`${label}: each window must be at least 3 hours long.`);
     if (latest && window.end.getTime() > latest.getTime()) throw new Error(`${label}: this window ends after the latest allowed time for this match (the draw deadline or approved extension).`);
     unique.set(`${window.start.toISOString()}|${window.end.toISOString()}`, window);
   }
