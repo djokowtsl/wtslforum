@@ -88,6 +88,7 @@ function MatchCard({ match, highlighted }: { match: CoreMatchSchedulerOpenMatch;
             <strong>When can you play?</strong>
             <p className="muted" style={{ margin: '4px 0 0', fontSize: 12 }}>
               Optional, but it&apos;s the quickest way to agree a time: {match.opponent_name || 'your opponent'} can pick a start inside your windows with one tap.
+              Please provide at least 3 hours on one day of the round so admins can adjudicate if the match cannot be played; shorter windows are accepted.
             </p>
           </div>
           <AvailabilityPlanner

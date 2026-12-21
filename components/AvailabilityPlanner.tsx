@@ -217,7 +217,9 @@ export default function AvailabilityPlanner(props: AvailabilityPlannerProps) {
         })}
       </div>
       <p className="muted scheduler-planner-rules">
-        Each window at least 3 hours, up to {MAX_WINDOWS_PER_DAY} a day.
+        Choose times across the full day, 00:00–24:00. Windows may be shorter than 3 hours;
+        please provide at least 3 hours on one day of the round so admins can adjudicate if the match cannot be played.
+        Up to {MAX_WINDOWS_PER_DAY} windows per day.
         {latestOk && <> Latest allowed end: {new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: zone }).format(latestDate)} your time.</>}
       </p>
       {(error || rowErrors[0]) && <p className="scheduler-error" role="alert">{error || rowErrors[0]}</p>}

@@ -26,6 +26,15 @@ const schedulerAction = z.discriminatedUnion('action', [
     timezone: z.string().trim().min(1).max(80),
   }),
   z.object({
+    action: z.literal('decline_and_propose'),
+    schedule_id: z.string().trim().min(1).max(50),
+    windows: z.array(z.object({
+      start_utc: z.string().trim().min(10).max(50),
+      end_utc: z.string().trim().min(10).max(50),
+    })).min(1).max(9),
+    timezone: z.string().trim().min(1).max(80),
+  }),
+  z.object({
     action: z.literal('propose_exact_time'),
     schedule_id: z.string().trim().min(1).max(50),
     slot_utc: z.string().trim().min(10).max(50),

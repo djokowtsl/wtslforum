@@ -18,15 +18,16 @@ test('local-to-UTC conversions match Python across DST and odd offsets', () => {
   }
 });
 
-test('planner days and start choices match Python', () => {
+test('planner preserves previously valid times and opens every day with future time', () => {
   const now = new Date(fixture.now);
   const latest = new Date(fixture.latest);
   for (const expected of fixture.choices) {
     const day = plannerDays(expected.zone, now, latest).find((candidate) => candidate.day === expected.day);
     assert.ok(day, `${expected.zone} ${expected.day}`);
-    assert.equal(day.open, expected.open);
-    assert.equal(day.reason, expected.reason);
-    assert.deepEqual(startChoices(expected.day, expected.zone, now, latest), expected.starts);
+    const starts = startChoices(expected.day, expected.zone, now, latest);
+    assert.equal(day.open, starts.length > 0);
+    assert.ok(expected.starts.every((minute) => starts.includes(minute)));
+    if (!day.open) assert.match(day.reason, /after the deadline|no future time remains/);
   }
 });
 
@@ -46,22 +47,36 @@ test('local wall time converts differently in different timezones', () => {
   assert.equal(offsetDifferenceText(NOW, 'Asia/Kolkata', 'Europe/London'), '5 hours 30 minutes behind you');
 });
 
-test('enforces window count, length, overlap, deadline and date span', () => {
+test('enforces window count, overlap, deadline and date span without a duration minimum', () => {
   const zone = 'Asia/Kolkata';
   const make = (day, start, end) => windowsFromLocal([{ day, start: start * 60, end: end * 60 }], zone)[0];
   const nine = ['2026-12-22', '2026-12-23', '2026-12-24']
     .flatMap((day) => [make(day, 6, 9), make(day, 12, 15), make(day, 18, 21)]);
   assert.equal(validateWindows(nine, zone, NOW, DEADLINE).length, 9);
   assert.throws(() => validateWindows([3, 8, 13, 18].map((start) => make('2026-12-22', start, start + 3)), zone, NOW, DEADLINE), /up to 3 windows a day/);
-  assert.throws(() => validateWindows([make('2026-12-22', 18, 20)], zone, NOW, DEADLINE), /at least 3 hours/);
+  assert.equal(validateWindows([make('2026-12-22', 18, 20)], zone, NOW, DEADLINE).length, 1);
   assert.throws(() => validateWindows([make('2026-12-22', 12, 16), make('2026-12-22', 15, 19)], zone, NOW, DEADLINE), /overlap/);
   assert.throws(() => validateWindows([make('2026-12-22', 18, 21)], zone, NOW, new Date('2026-12-22T14:00:00Z')), /latest allowed/);
   assert.throws(() => validateWindows([make('2026-12-22', 18, 21), make('2026-12-25', 18, 21)], zone, NOW, DEADLINE), /3 consecutive days/);
   assert.throws(() => windowsFromLocal([{ day: '2026-03-29', start: 90, end: 300 }], 'Europe/London'), /doesn't exist/);
 });
 
-test('end choices preserve a three-hour window across spring-forward', () => {
-  assert.equal(endChoices('2026-03-29', 0, 'Europe/London', new Date('2026-04-30T00:00:00Z'))[0], 240);
+test('the whole future day is available, including midnight and short windows', () => {
+  const starts = startChoices('2026-12-22', 'UTC', NOW, DEADLINE);
+  assert.equal(starts[0], 0);
+  assert.equal(starts.at(-1), 23 * 60 + 30);
+  const ends = endChoices('2026-12-22', 0, 'UTC', DEADLINE);
+  assert.equal(ends[0], 30);
+  const midnightWindow = windowsFromLocal([
+    { day: '2026-12-22', start: 0, end: 30 },
+  ], 'UTC');
+  assert.equal(validateWindows(midnightWindow, 'UTC', NOW, DEADLINE).length, 1);
+});
+
+test('end choices skip nonexistent spring-forward times', () => {
+  const ends = endChoices('2026-03-29', 0, 'Europe/London', new Date('2026-04-30T00:00:00Z'));
+  assert.equal(ends[0], 30);
+  assert.ok(!ends.includes(90));
 });
 
 test('opponent comfort warning explains the usable portion', () => {
