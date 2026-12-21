@@ -12,7 +12,8 @@
  */
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DMO_GESTURE_TYPES, dmoGestureNameKey } from '../lib/dmoGestureTypes.mjs';
+import { DMO_GESTURE_TYPES } from '../lib/dmoGestureTypes.mjs';
+import { dmoCharacterNameKey } from '../lib/dmoCharacterAppearance.mjs';
 
 const root = process.argv[2];
 if (!root) {
@@ -41,7 +42,9 @@ for (const file of iniFiles(root).sort()) {
   // The playable profile's name is the last non-zero Name field.
   const names = [...text.matchAll(/^Name[ \t]*=[ \t]*(.+?)[ \t]*$/gm)].map((match) => match[1]).filter((name) => name !== '0');
   const name = names.at(-1);
-  const key = name ? dmoGestureNameKey(name) : '';
+  // Keyed like the rest of the Forum, so a name the mod spells differently
+  // (Davidovic Fokina) still lands on the character's own key.
+  const key = name ? dmoCharacterNameKey(name) : '';
   if (!key) continue;
   const gestures = {};
   for (const match of text.matchAll(/^(Anim[A-Za-z]+)[ \t]*=[ \t]*(\d+)[ \t]*$/gm)) {

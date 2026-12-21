@@ -1,6 +1,8 @@
 export type DmoCharacterProfile = {
   name: string;
   key: string;
+  /** Other spellings, such as the name stored in the mod's character file. */
+  aliases?: string[];
   gender: 'male' | 'female';
   heightCm: number | null;
   weightKg: number | null;

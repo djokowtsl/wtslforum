@@ -18,8 +18,7 @@
       "gestures": {
         "CheerFist": 7,
         "RagingFist": 4,
-        "Stupid": 5,
-        "ThrowRacket": 6
+        "Stupid": 5
       }
     },
     "agnieszka radwanska": {
@@ -30,6 +29,21 @@
         "Stupid": 2,
         "ThrowRacket": 6,
         "VictoryGreat": 15
+      }
+    },
+    "alejandro davidovich fokina": {
+      "name": "Alejandro Davidovic Fokina",
+      "gestures": {
+        "Applause": 1,
+        "CheerFist": 7,
+        "CheerJump": 1,
+        "HitRacket": 10,
+        "RagingFist": 14,
+        "Sorry": 1,
+        "Stupid": 12,
+        "ThrowRacket": 6,
+        "Victory": 1,
+        "VictoryGreat": 1
       }
     },
     "alejandro falla": {
@@ -145,8 +159,7 @@
       "gestures": {
         "CheerFist": 7,
         "RagingFist": 4,
-        "Stupid": 4,
-        "ThrowRacket": 6
+        "Stupid": 4
       }
     },
     "anett kontaveit": {
@@ -230,17 +243,17 @@
       "gestures": {
         "CheerFist": 7,
         "RagingFist": 4,
-        "Stupid": 5,
-        "ThrowRacket": 6
+        "Stupid": 5
       }
     },
     "bernard tomic": {
       "name": "Bernard Tomic",
       "gestures": {
         "CheerFist": 7,
+        "HitRacket": 1,
         "RagingFist": 4,
         "Stupid": 5,
-        "ThrowRacket": 6
+        "ThrowRacket": 1
       }
     },
     "bianca andreescu": {
@@ -538,7 +551,6 @@
         "CheerFist": 7,
         "RagingFist": 14,
         "Stupid": 12,
-        "ThrowRacket": 6,
         "VictoryGreat": 15
       }
     },
@@ -641,17 +653,21 @@
         "CheerFist": 7,
         "RagingFist": 14,
         "Stupid": 12,
-        "ThrowRacket": 6,
         "VictoryGreat": 15
       }
     },
     "holger rune": {
       "name": "Holger Rune",
       "gestures": {
-        "CheerFist": 7,
+        "Applause": 1,
+        "CheerFist": 1,
+        "CheerJump": 1,
+        "HitRacket": 1,
         "RagingFist": 14,
+        "Sorry": 1,
         "Stupid": 12,
-        "ThrowRacket": 6,
+        "ThrowRacket": 1,
+        "Victory": 1,
         "VictoryGreat": 15
       }
     },
@@ -848,7 +864,6 @@
         "CheerFist": 7,
         "RagingFist": 14,
         "Stupid": 12,
-        "ThrowRacket": 6,
         "VictoryGreat": 15
       }
     },
@@ -978,8 +993,7 @@
       "gestures": {
         "CheerFist": 7,
         "RagingFist": 4,
-        "Stupid": 4,
-        "ThrowRacket": 6
+        "Stupid": 4
       }
     },
     "maria sakkari": {
@@ -1237,8 +1251,10 @@
       "name": "Roger Federer",
       "gestures": {
         "CheerFist": 7,
-        "RagingFist": 4,
-        "Stupid": 4
+        "RagingFist": 1,
+        "Stupid": 4,
+        "Victory": 1,
+        "VictoryGreat": 1
       }
     },
     "sam stosur": {
