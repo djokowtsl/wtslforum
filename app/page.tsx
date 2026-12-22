@@ -9,6 +9,7 @@ import { fmtDate, timeAgo } from '@/lib/format';
 import { discordAvatar } from '@/lib/auth';
 import ForumAvatar from '@/components/ForumAvatar';
 import LiveScores from '@/components/LiveScores';
+import HomeTutorialCard from '@/components/HomeTutorialCard';
 import { PublicFixturesProvider, PublicResultsProvider } from '@/components/PublicLiveData';
 import { HomeLatestResultSpot, HomeOpenFixtures, HomeRecentResults } from '@/components/LiveMatchPanels';
 import { initialLiveScores, initialPublicFixtures, initialPublicResults } from '@/lib/publicPageData';
@@ -115,6 +116,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
             ))}
           </section>
           <aside className="stack">
+            <HomeTutorialCard />
             {!u && <div className="sidebar-card"><h3 className="display">Join the clubhouse</h3><p>Sign in with Discord to post, reply and take part in every tournament thread.</p><a className="btn btn-discord" style={{ width: '100%' }} href="/api/auth/discord">Log in with Discord</a></div>}
             {categories.length > 0 && <div className="sidebar-card"><h3 className="display">Boards</h3>{categories.map((c: any) => <Link className="cat-link" key={c.id} href={'/discussions?c=' + c.slug}>{c.name}<span>{c.topics}</span></Link>)}</div>}
             {live.length > 0 && <div className="sidebar-card"><h3 className="display">On the calendar</h3>{live.map((t: any) => <Link className="mini-t" key={t.id} href={'/tournaments/' + t.wtsl_tournament_key}><span className={`status-dot ${t.status}`} /><div><b>{t.name}</b><small>{t.status === 'ongoing' ? 'Ongoing now' : `Starts ${fmtDate(t.start_date)}`}</small></div></Link>)}</div>}
