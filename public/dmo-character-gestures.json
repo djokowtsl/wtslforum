@@ -1046,6 +1046,17 @@
         "ThrowRacket": 6
       }
     },
+    "mayar sherif": {
+      "name": "Mayar Sherif",
+      "gestures": {
+        "CheerFist": 7,
+        "HitRacket": 10,
+        "RagingFist": 14,
+        "Stupid": 12,
+        "ThrowRacket": 6,
+        "VictoryGreat": 15
+      }
+    },
     "mike bryan": {
       "name": "Mike Bryan",
       "gestures": {
@@ -1138,6 +1149,14 @@
         "RagingFist": 4,
         "Stupid": 2,
         "ThrowRacket": 6
+      }
+    },
+    "nuno borges": {
+      "name": "Nuno Borges",
+      "gestures": {
+        "Applause": 1,
+        "ThrowRacket": 6,
+        "VictoryGreat": 1
       }
     },
     "ons jabeur": {
