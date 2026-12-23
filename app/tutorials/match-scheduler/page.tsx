@@ -2,27 +2,23 @@ import type { Metadata } from 'next';
 import styles from './tutorial.module.css';
 
 const title = 'Match Scheduler Tutorial';
-const description = 'WTSL match scheduler walkthrough.';
 const poster = '/tutorials/match-scheduler-poster.jpg';
-const preview = '/tutorials/match-scheduler-preview.jpg';
+const preview = '/tutorials/match-scheduler-card-v2.jpg';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://www.wtslforum.com'),
-  title,
-  description,
+  title: { absolute: title },
+  description: '',
   alternates: { canonical: '/tutorials/match-scheduler' },
   openGraph: {
-    siteName: title,
     url: 'https://www.wtslforum.com/tutorials/match-scheduler',
     title,
-    description,
     type: 'website',
-    images: [{ url: preview, width: 1200, height: 630, alt: title }],
+    images: [{ url: preview, width: 1200, height: 630, alt: 'Match scheduling in Discord' }],
   },
   twitter: {
     card: 'summary_large_image',
     title,
-    description,
     images: [preview],
   },
 };
