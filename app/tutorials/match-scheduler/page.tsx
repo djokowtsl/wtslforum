@@ -12,6 +12,7 @@ export const metadata: Metadata = {
   description,
   alternates: { canonical: '/tutorials/match-scheduler' },
   openGraph: {
+    siteName: title,
     url: 'https://www.wtslforum.com/tutorials/match-scheduler',
     title,
     description,
