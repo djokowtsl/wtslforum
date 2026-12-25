@@ -52,21 +52,18 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
       <section className={`hero ${heroPhoto ? 'has-photo' : ''}`} style={heroPhoto ? { backgroundImage: 'linear-gradient(90deg,rgba(3,10,24,.96) 0%,rgba(3,10,24,.78) 55%,rgba(3,10,24,.5) 100%),url(/brand/hero.jpg)' } : undefined}>
         <div className="hero-inner">
           <div className="hero-tutorial">
-            <div className="eyebrow">Match Scheduler Tutorial</div>
+            <div className="eyebrow">How to Join WTSL</div>
             <div className="hero-tutorial-video-wrap">
-              <video
+              <iframe
                 className="hero-tutorial-video"
-                controls
-                playsInline
-                preload="metadata"
-                poster="/tutorials/match-scheduler-poster.jpg"
-                aria-label="Match Scheduler Tutorial"
-              >
-                <source src="/tutorials/match-scheduler.mp4" type="video/mp4" />
-                Your browser does not support HTML video.
-              </video>
+                src="https://www.youtube-nocookie.com/embed/NlkqYTuO7Yc?rel=0"
+                title="Tennis Elbow 4 Online: How to Join the WTSL Tour"
+                allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                referrerPolicy="strict-origin-when-cross-origin"
+                allowFullScreen
+              />
             </div>
-            <Link className="hero-tutorial-link" href="/tutorials/match-scheduler">Full tutorial and scheduling help</Link>
+            <a className="hero-tutorial-link" href="https://www.youtube.com/watch?v=NlkqYTuO7Yc" target="_blank" rel="noopener noreferrer">Watch on YouTube ↗</a>
           </div>
           <div>
             <div className="eyebrow">World Tennis Simulation League</div>
