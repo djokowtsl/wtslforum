@@ -51,6 +51,23 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
 
       <section className={`hero ${heroPhoto ? 'has-photo' : ''}`} style={heroPhoto ? { backgroundImage: 'linear-gradient(90deg,rgba(3,10,24,.96) 0%,rgba(3,10,24,.78) 55%,rgba(3,10,24,.5) 100%),url(/brand/hero.jpg)' } : undefined}>
         <div className="hero-inner">
+          <div className="hero-tutorial">
+            <div className="eyebrow">Match Scheduler Tutorial</div>
+            <div className="hero-tutorial-video-wrap">
+              <video
+                className="hero-tutorial-video"
+                controls
+                playsInline
+                preload="metadata"
+                poster="/tutorials/match-scheduler-poster.jpg"
+                aria-label="Match Scheduler Tutorial"
+              >
+                <source src="/tutorials/match-scheduler.mp4" type="video/mp4" />
+                Your browser does not support HTML video.
+              </video>
+            </div>
+            <Link className="hero-tutorial-link" href="/tutorials/match-scheduler">Full tutorial and scheduling help</Link>
+          </div>
           <div>
             <div className="eyebrow">World Tennis Simulation League</div>
             <h1 className="display">WTSL<br /><em>Forum</em></h1>
