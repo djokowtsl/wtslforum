@@ -296,10 +296,9 @@ h1, h2, h3 { margin: 0; }
 .hero-tutorial-video {
   display: block;
   width: 100%;
-  max-height: min(39vh, 390px);
-  aspect-ratio: 9 / 16;
+  aspect-ratio: 16 / 9;
+  border: 0;
   background: #020611;
-  object-fit: contain;
 }
 .hero-tutorial-link {
   display: block;
@@ -317,7 +316,6 @@ h1, h2, h3 { margin: 0; }
   .hero-inner { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 20px 16px 30px; }
   .hero-tutorial { width: min(100%, 205px); justify-self: center; padding: 10px; }
   .hero-tutorial .eyebrow { font-size: 8px; margin-bottom: 7px; }
-  .hero-tutorial-video { max-height: min(33vh, 300px); }
   .hero-tutorial-link { margin-top: 8px; font-size: 10px; }
 }
 @media (prefers-reduced-motion: reduce) { .hero-tutorial-link { transition: none; } }
