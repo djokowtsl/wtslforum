@@ -51,21 +51,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
 
       <section className={`hero ${heroPhoto ? 'has-photo' : ''}`} style={heroPhoto ? { backgroundImage: 'linear-gradient(90deg,rgba(3,10,24,.96) 0%,rgba(3,10,24,.78) 55%,rgba(3,10,24,.5) 100%),url(/brand/hero.jpg)' } : undefined}>
         <div className="hero-inner">
-          <div className="hero-tutorial">
-            <div className="eyebrow">How to Join WTSL</div>
-            <div className="hero-tutorial-video-wrap">
-              <iframe
-                className="hero-tutorial-video"
-                src="https://www.youtube-nocookie.com/embed/NlkqYTuO7Yc?rel=0"
-                title="Tennis Elbow 4 Online: How to Join the WTSL Tour"
-                allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                referrerPolicy="strict-origin-when-cross-origin"
-                allowFullScreen
-              />
-            </div>
-            <a className="hero-tutorial-link" href="https://www.youtube.com/watch?v=NlkqYTuO7Yc" target="_blank" rel="noopener noreferrer">Watch on YouTube ↗</a>
-          </div>
-          <div>
+          <div className="hero-intro">
             <div className="eyebrow">World Tennis Simulation League</div>
             <h1 className="display">WTSL<br /><em>Forum</em></h1>
             <p className="tagline">Your home for all things WTSL.</p>
@@ -74,6 +60,20 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
               <Link className="btn btn-primary" href="/discussions">Enter the forum</Link>
               <a className="btn" href="https://www.playwtsl.com/TE4" target="_blank" rel="noreferrer">Go to WTSL ↗</a>
               {!u && <a className="btn btn-discord" href="/api/auth/discord">Log in with Discord</a>}
+            </div>
+            <div className="hero-tutorial">
+              <div className="eyebrow">How to Join WTSL</div>
+              <div className="hero-tutorial-video-wrap">
+                <iframe
+                  className="hero-tutorial-video"
+                  src="https://www.youtube-nocookie.com/embed/NlkqYTuO7Yc?rel=0"
+                  title="Tennis Elbow 4 Online: How to Join the WTSL Tour"
+                  allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  allowFullScreen
+                />
+              </div>
+              <a className="hero-tutorial-link" href="https://www.youtube.com/watch?v=NlkqYTuO7Yc" target="_blank" rel="noopener noreferrer">Watch on YouTube ↗</a>
             </div>
           </div>
           <div className="hero-panel">
