@@ -1,0 +1,11 @@
+.stack { display: grid; gap: 20px; }
+.row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.row label { display: grid; gap: 6px; font-size: 13px; color: var(--soft); min-width: 0; }
+.check { display: flex !important; align-items: center; gap: 8px; min-height: 42px; }
+.stack textarea { width: 100%; min-height: 150px; }
+.stack input[type='date'], .stack input[type='text'], .stack select, .stack textarea {
+  padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--panel-2); color: var(--text); font: inherit; max-width: 100%; box-sizing: border-box;
+}
+.stack input[type='text'] { width: 100%; }
+.sources { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.6 var(--font-body); color: var(--soft); max-height: 420px; overflow: auto; margin: 12px 0 0; }
+.stack summary { cursor: pointer; min-height: 32px; }

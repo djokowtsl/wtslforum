@@ -1,0 +1,29 @@
+name: WTSL newsletters
+
+on:
+  schedule:
+    # Daily: writes a due automatic draft, and publishes approved issues whose date has come.
+    - cron: '0 9 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  newsletters:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    concurrency:
+      group: wtsl-newsletters
+      cancel-in-progress: false
+    env:
+      FORUM_BASE_URL: https://www.wtslforum.com
+      WTSL_SYNC_SECRET: ${{ secrets.WTSL_SYNC_SECRET }}
+    steps:
+      - name: Run the newsletter schedule
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 300 \
+            --output /dev/null \
+            --write-out "Newsletter endpoint returned HTTP %{http_code}\n" \
+            --header "x-wtsl-sync-secret: ${WTSL_SYNC_SECRET}" \
+            "${FORUM_BASE_URL}/api/sync/newsletters"
