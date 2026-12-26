@@ -34,3 +34,6 @@ The forum now has a WTSL tournament sync. It reads the public TE4 tournament pag
 Set `WTSL_SYNC_SECRET` in Vercel. The API route accepts that secret via the `x-wtsl-sync-secret` header. If your Vercel plan supports the included cron, `vercel.json` runs the sync hourly. The Discord bot can also call the same endpoint.
 
 Player identity is designed to use the official WTSL player page as its source for WTSL avatar, nationality/flag, ranking and Tour Elo. Discord avatars remain the community-account identity and are separate from the WTSL player identity.
+
+## Newsletters
+Stage and apply `migrations/2026-12-26-newsletters.sql` before deploying `/admin/newsletters`. Drafting uses the existing `OPENAI_API_KEY`; set `NEWSLETTER_MODEL` to change the model (default `gpt-6.1-sol`). The daily GitHub Action `newsletters.yml` calls `/api/sync/newsletters` with the existing `WTSL_SYNC_SECRET`; it writes due automatic drafts and publishes approved issues that have a publish date. Nothing is emailed.
