@@ -806,7 +806,7 @@ function claySkidTexture() {
   // rather than the uniform straight line of a ball trace.
   context.shadowColor = 'rgba(76,27,17,.22)';
   context.shadowBlur = 9;
-  context.fillStyle = 'rgba(77,31,22,.28)';
+  context.fillStyle = 'rgba(77,31,22,.5)';
   context.beginPath();
   context.moveTo(28, 56);
   context.bezierCurveTo(43, 34, 70, 30, 96, 35);
@@ -820,8 +820,8 @@ function claySkidTexture() {
 
   const tread = context.createLinearGradient(0, 0, 0, canvas.height);
   tread.addColorStop(0, 'rgba(54,22,17,0)');
-  tread.addColorStop(0.3, 'rgba(54,22,17,.24)');
-  tread.addColorStop(0.7, 'rgba(54,22,17,.2)');
+  tread.addColorStop(0.3, 'rgba(54,22,17,.42)');
+  tread.addColorStop(0.7, 'rgba(54,22,17,.36)');
   tread.addColorStop(1, 'rgba(54,22,17,0)');
   context.strokeStyle = tread;
   context.lineWidth = 3;
@@ -1072,8 +1072,12 @@ export function buildCourt(
         map: skidTexture,
         color: 0xffffff,
         transparent: true,
-        opacity: 0.58,
+        // The textured clay (with its grain) needs a firmer mark than the old flat colour did.
+        opacity: 0.9,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
         side: THREE.DoubleSide,
         toneMapped: false,
       }),

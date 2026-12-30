@@ -107,6 +107,31 @@ export type DmoPostQuality = 'full' | 'light' | 'off';
  * full: ambient occlusion + bloom + grade (first build on a device that hasn't failed);
  * light: bloom + grade (after one graphics failure, or small screens); off: plain rendering.
  */
+/**
+ * Ambient occlusion only from solid surfaces. three's GTAO pass draws every
+ * mesh into its depth pass as if opaque, so see-through effects (the ball
+ * trail, its shadow, review marks) and cut-out hair cards were treated as
+ * solid sheets and shaded black.
+ */
+function solidOnlyAo(pass: GTAOPass) {
+  // three's typings lag its source: the method the pass calls is `_overrideVisibility`.
+  const internal = pass as unknown as { _overrideVisibility?: () => void; _visibilityCache?: THREE.Object3D[] };
+  const original = internal._overrideVisibility?.bind(pass);
+  if (!original || !Array.isArray(internal._visibilityCache)) return pass;
+  internal._overrideVisibility = () => {
+    original();
+    pass.scene.traverse((object) => {
+      if (!object.visible || !(object instanceof THREE.Mesh)) return;
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      if (materials.some((m: THREE.Material) => m.transparent || !m.depthWrite || m.alphaTest > 0)) {
+        object.visible = false;
+        internal._visibilityCache!.push(object);
+      }
+    });
+  };
+  return pass;
+}
+
 export function chooseDmoPostQuality(graphicsFailures: number, widthPx: number, heightPx: number, pixelRatio: number): DmoPostQuality {
   if (graphicsFailures >= 2) return 'off';
   if (graphicsFailures === 1) return 'light';
@@ -125,7 +150,7 @@ export function createDmoPostProcessing(
   composer.addPass(new RenderPass(scene, camera));
   let ao: GTAOPass | null = null;
   if (quality === 'full') {
-    ao = new GTAOPass(scene, camera, size.x, size.y);
+    ao = solidOnlyAo(new GTAOPass(scene, camera, size.x, size.y));
     ao.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.2, thickness: 1, scale: 1, samples: 12 });
     ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
     ao.blendIntensity = 0.85;
