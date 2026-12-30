@@ -1,0 +1,94 @@
+{
+ "version": 1,
+ "size": 2048,
+ "skins": [
+  {
+   "key": "light-male",
+   "file": "light-male.jpg",
+   "gender": "male",
+   "mean": [
+    0.8039,
+    0.6314,
+    0.5137
+   ],
+   "credit": "MakeHuman system assets (young caucasian male 2)"
+  },
+  {
+   "key": "tan-male",
+   "file": "tan-male.jpg",
+   "gender": "male",
+   "mean": [
+    0.8275,
+    0.5529,
+    0.3765
+   ],
+   "credit": "MargaretToigo (toigo_light_skin_male_bronze)"
+  },
+  {
+   "key": "dark-male",
+   "file": "dark-male.jpg",
+   "gender": "male",
+   "mean": [
+    0.3176,
+    0.2039,
+    0.1412
+   ],
+   "credit": "MakeHuman system assets (young african male)"
+  },
+  {
+   "key": "light-female",
+   "file": "light-female.jpg",
+   "gender": "female",
+   "mean": [
+    0.8471,
+    0.6627,
+    0.549
+   ],
+   "credit": "MakeHuman system assets (young caucasian female 2)"
+  },
+  {
+   "key": "tan-female",
+   "file": "tan-female.jpg",
+   "gender": "female",
+   "mean": [
+    0.8784,
+    0.6039,
+    0.4314
+   ],
+   "credit": "MargaretToigo (toigo_light_skin_female_bronze)"
+  },
+  {
+   "key": "dark-female",
+   "file": "dark-female.jpg",
+   "gender": "female",
+   "mean": [
+    0.4039,
+    0.2314,
+    0.1647
+   ],
+   "credit": "MakeHuman system assets (young african female)"
+  },
+  {
+   "key": "medium",
+   "file": "medium.jpg",
+   "gender": "both",
+   "mean": [
+    0.7451,
+    0.5333,
+    0.4196
+   ],
+   "credit": "cutoff3d (cutoff3d_indian_female_skin)"
+  },
+  {
+   "key": "medium-dark",
+   "file": "medium-dark.jpg",
+   "gender": "both",
+   "mean": [
+    0.6235,
+    0.4471,
+    0.3569
+   ],
+   "credit": "callharvey3d (callharvey3d_midtoned_female)"
+  }
+ ]
+}

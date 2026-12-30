@@ -1,5 +1,7 @@
 import type { PlayerHead } from './DmoPlayerHeads';
 import type { PlayerBodyShape } from './DmoPlayerBodies';
+import type { PlayerHair } from './DmoPlayerHair';
+import type { PlayerSkin } from './DmoPlayerSkins';
 import * as THREE from 'three';
 import { enhancePlayerMaterials } from './DmoPlayerMaterials';
 
@@ -377,6 +379,71 @@ function applyPlayerBody(body: THREE.SkinnedMesh, shape: PlayerBodyShape) {
   return true;
 }
 
+/**
+ * Put a player's hair on their body: skinned to the head, with a long braid or
+ * ponytail handing over to the neck and upper back so it follows the body
+ * rather than swinging through it. `headMove` is how far the body shape moved
+ * the head (model space), so the hair stays on the scalp.
+ */
+function attachPlayerHair(
+  body: THREE.SkinnedMesh,
+  hair: PlayerHair,
+  colour: number,
+  headMove: THREE.Vector3 | null,
+  name: string,
+) {
+  const bones = body.skeleton.bones;
+  const index = (bone: string) => bones.findIndex(b => b.name === bone);
+  const head = index('head'), neck = index('neck_01'), chest = index('spine_03');
+  if (head < 0) return null;
+  const geometry = hair.template.geometry.clone();
+  const positions = geometry.getAttribute('position');
+  if (headMove) geometry.translate(headMove.x, headMove.y, headMove.z);
+  // Rest-pose joint heights (body space): the hair hands over below the skull.
+  body.updateMatrixWorld(true);
+  const toBody = body.matrixWorld.clone().invert();
+  const jointY = (i: number) => (i < 0 ? -Infinity
+    : new THREE.Vector3().setFromMatrixPosition(bones[i].matrixWorld).applyMatrix4(toBody).y);
+  const headY = jointY(head), neckY = jointY(neck);
+  const skinIndex = new Uint16Array(positions.count * 4);
+  const skinWeight = new Float32Array(positions.count * 4);
+  for (let v = 0; v < positions.count; v++) {
+    const y = positions.getY(v);
+    // Above the base of the skull: all head. Down the neck: towards the neck, then the upper back.
+    const toNeck = neck >= 0 ? 1 - smooth(y, headY - 0.06, headY + 0.01) : 0;
+    const toChest = chest >= 0 && neck >= 0 ? 1 - smooth(y, neckY - 0.16, neckY - 0.02) : 0;
+    const wHead = 1 - toNeck;
+    const wNeck = toNeck * (1 - toChest);
+    const wChest = toNeck * toChest;
+    skinIndex.set([head, Math.max(neck, 0), Math.max(chest, 0), 0], v * 4);
+    skinWeight.set([wHead, neck >= 0 ? wNeck : 0, chest >= 0 ? wChest : 0, 0], v * 4);
+  }
+  geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndex, 4));
+  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeight, 4));
+  const source = hair.template.material as THREE.MeshStandardMaterial;
+  const material = new THREE.MeshStandardMaterial({
+    map: source.map,
+    // The strands are stored at about 0.78 brightness; this lands on the player's colour.
+    color: new THREE.Color(colour).multiplyScalar(1.25),
+    roughness: 0.5,
+    metalness: 0,
+    alphaTest: 0.4,
+    side: THREE.DoubleSide,
+  });
+  material.name = 'makehuman-hair';
+  const mesh = new THREE.SkinnedMesh(geometry, material);
+  mesh.name = name;
+  mesh.userData.makeHumanHair = hair.style;
+  mesh.castShadow = true;
+  mesh.frustumCulled = false;
+  body.parent!.add(mesh);
+  mesh.position.copy(body.position);
+  mesh.quaternion.copy(body.quaternion);
+  mesh.scale.copy(body.scale);
+  mesh.bind(body.skeleton, body.bindMatrix);
+  return mesh;
+}
+
 function shapeWtaBody(body: THREE.SkinnedMesh, model: THREE.Group) {
   const positions = body.geometry.getAttribute('position');
   const skinIndex = body.geometry.getAttribute('skinIndex');
@@ -463,6 +530,10 @@ export type NativePlayerKit = {
   head?: PlayerHead | null;
   /** This player's MakeHuman body from their height and weight (see DmoPlayerBodies). */
   body?: PlayerBodyShape | null;
+  /** MakeHuman hair for this player's style (see DmoPlayerHair); without it, sculpted hair. */
+  hair?: PlayerHair | null;
+  /** A MakeHuman photo skin for the body (see DmoPlayerSkins); without it, plain skin colour. */
+  skin?: PlayerSkin | null;
   accentColor: number;
   hairColor: number;
   maleHairStyle: MaleHairStyle;
@@ -1037,8 +1108,10 @@ function addGrooming(model: THREE.Group, kit: NativePlayerKit, index: number, fe
     ponytail.castShadow = true;
     head.add(ponytail);
   };
-  if (guide.hair.curtain) addHairCurtain(head, kit, playerNumber, guide, guide.hair.curtain);
-  if (female) {
+  // MakeHuman hair already has its ponytail, braid or length.
+  const makeHumanHair = Boolean(model.userData.makeHumanHair);
+  if (guide.hair.curtain && !makeHumanHair) addHairCurtain(head, kit, playerNumber, guide, guide.hair.curtain);
+  if (female && !makeHumanHair) {
     const style = kit.femaleHairStyle;
     if (style === 'swept') {
       addSweptHair();
@@ -1060,7 +1133,7 @@ function addGrooming(model: THREE.Group, kit: NativePlayerKit, index: number, fe
       addPonytail(style);
     }
     // bob, pixie and curly are all in the hair shell.
-  } else {
+  } else if (!female && !makeHumanHair) {
     const style = kit.maleHairStyle;
     if (style === 'side-part') {
       addSweptHair();
@@ -1366,6 +1439,9 @@ export function dressNativePlayer(
     // Each player's own face, and where their eyes go: a real transplanted
     // face when one is given, otherwise a sculpted one.
     const face = faceShapeFor(kit.faceSeed || kit.id, female);
+    // The body keeps MakeHuman's own UVs for the photo skin; the head library's face UVs replace the head's.
+    const bodyUv = body.geometry.getAttribute('uv');
+    if (kit.skin && bodyUv) body.geometry.setAttribute('uv1', bodyUv.clone());
     const headRegion = kit.head ? applyPlayerHead(body, kit.head) : null;
     if (headRegion && kit.head) {
       for (const feature of Object.keys(face.sculpt) as (keyof typeof face.sculpt)[]) face.sculpt[feature] = 0;
@@ -1380,6 +1456,21 @@ export function dressNativePlayer(
       color: bodySkin,
       roughness: 0.76,
     });
+    if (kit.skin && headRegion && body.geometry.getAttribute('uv1')) {
+      // Tint the photo skin the rest of the way to this player's complexion, so it matches the face.
+      const target = new THREE.Color(bodySkin);
+      const channel = (value: number, mean: number) => THREE.MathUtils.clamp(value / Math.max(mean, 0.02), 0.55, 1.6);
+      const skinMaterial = body.material as THREE.MeshStandardMaterial;
+      skinMaterial.map = kit.skin.texture;
+      skinMaterial.color.setRGB(channel(target.r, kit.skin.mean.r), channel(target.g, kit.skin.mean.g), channel(target.b, kit.skin.mean.b));
+      skinMaterial.roughness = 0.62;
+      if (kit.skin.detailNormal) {
+        skinMaterial.normalMap = kit.skin.detailNormal;
+        skinMaterial.normalScale.set(0.45, 0.45);
+      }
+      skinMaterial.name = `native-player-photo-skin-${kit.skin.key}`;
+      body.userData.photoSkin = kit.skin.key;
+    }
     body.material.userData.wtslSkin = true; // upgraded to realistic skin at the end of dressing
     const positions = original.getAttribute('position'), normals = original.getAttribute('normal');
     const indices = original.index;
@@ -1731,6 +1822,12 @@ export function dressNativePlayer(
       hair.field, hair.offset, hair.fade, hair.streaks);
     (hairShell.material as THREE.MeshStandardMaterial).roughness = 0.86;
     hairShell.userData.hairStyle = hairStyle;
+    if (kit.hair) {
+      // MakeHuman hair over the sculpted scalp (which fills any gaps between strands).
+      const hairMesh = attachPlayerHair(body, kit.hair, kit.hairColor, kit.body?.joints.get('head') ?? null,
+        `native-player-makehuman-hair-${kitIndex + 1}`);
+      if (hairMesh) model.userData.makeHumanHair = kit.hair.style;
+    }
     if (!female) {
       for (const [part, piece] of facialHairShape(kit.facialHair).entries()) {
         const mesh = softShell(`native-player-facial-hair-${kitIndex + 1}${part ? `-${part}` : ''}`, hairColour,
