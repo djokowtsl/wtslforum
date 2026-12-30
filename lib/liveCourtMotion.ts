@@ -935,3 +935,36 @@ export function latestLiveCourtMotionEvent(
   }
   return match >= 0 ? events[match] : null;
 }
+
+/** A planted foot stays at most this far (m) from its place in the stance. */
+export const PINNED_FOOT_MAX_OFFSET = 0.45;
+
+/**
+ * Where a planted foot held on the court (offset ox, oz from its place in the
+ * stance, metres) goes next. It never drifts more than a stride away; and once
+ * the player has been standing still for a moment (`stillSeconds`), it takes a
+ * small step back under the body, the left foot first, then the right. A
+ * stopped player takes no more strides, so without this a foot left behind
+ * stayed there for good: the leg stretched out, crossed over or, beyond its
+ * reach, hanging in the air.
+ */
+export function settlePinnedFoot(ox: number, oz: number, stillSeconds: number, foot: 'left' | 'right') {
+  let x = ox, z = oz;
+  const away = Math.hypot(x, z);
+  if (away > PINNED_FOOT_MAX_OFFSET) {
+    x *= PINNED_FOOT_MAX_OFFSET / away;
+    z *= PINNED_FOOT_MAX_OFFSET / away;
+  }
+  let lift = 0;
+  if (stillSeconds > 0.2 && away > 0.02) {
+    const delay = foot === 'left' ? 0.2 : 0.38;
+    const t = Math.min(1, Math.max(0, (stillSeconds - delay) / 0.22));
+    if (t > 0) {
+      lift = t >= 1 ? 0 : Math.sin(Math.PI * t) * Math.min(0.07, away * 0.25);
+      const keep = t >= 1 ? 0 : 1 - t * t * (3 - 2 * t);
+      x = keep ? x * keep : 0;
+      z = keep ? z * keep : 0;
+    }
+  }
+  return { ox: x, oz: z, lift };
+}

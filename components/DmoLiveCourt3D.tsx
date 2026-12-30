@@ -96,6 +96,7 @@ import {
   ballPassedReceiverFrame,
   lungeWeight,
   LUNGE_FEET_APART,
+  settlePinnedFoot,
   LUNGE_DROP,
   LOW_REACH_MAX_DROP,
   type LiveCourtCoordinates,
@@ -2096,9 +2097,13 @@ function ThreeCourt({
         // (The steps are laid out in the hips' frame, so turning that frame
         // swung a planted foot round.) Held per foot from landing to lift-off,
         // so repeated updates within one replay frame keep the hold.
-        type FootPin = { x: number; z: number; lift: number; yaw: number; ox: number; oz: number; frame: number };
+        type FootPin = {
+          x: number; z: number; lift: number; yaw: number; ox: number; oz: number; frame: number; still: number;
+        };
         const pins = rig.root.userData.footPins as { left: FootPin; right: FootPin } | undefined;
         const seeking = replaySeconds > 0.5 || (pins !== undefined && frame < pins.left.frame);
+        // Seconds he has been standing still (not walking, barely moving).
+        const still = travelSpeed < 0.35 && !walking ? (pins?.left.still ?? 0) + replaySeconds : 0;
         const next = {} as { left: FootPin; right: FootPin };
         for (const [key, foot, lift] of [['left', leftFoot, leftLift], ['right', rightFoot, rightLift]] as const) {
           const before = seeking ? undefined : pins?.[key];
@@ -2114,9 +2119,13 @@ function ThreeCourt({
             ox = before.ox * fade;
             oz = before.oz * fade;
           }
+          // A planted foot stays within reach and, once he has stopped, steps back under him.
+          let settleLift = 0;
+          ({ ox, oz, lift: settleLift } = settlePinnedFoot(ox, oz, still, key));
           foot.x += ox;
           foot.z += oz;
-          next[key] = { x: foot.x, z: foot.z, lift, yaw, ox, oz, frame };
+          foot.y += settleLift;
+          next[key] = { x: foot.x, z: foot.z, lift: lift + settleLift, yaw, ox, oz, frame, still };
         }
         rig.root.userData.footPins = next;
       }
