@@ -157,6 +157,8 @@ export class NativePlayerPose {
 const ANKLE_FLOOR = 0.095;
 /** How far the hips sink into a slide that has no slide recording (m). */
 const SLIDE_HIP_DROP = 0.1;
+/** In a slide the trailing foot stays at least this far (m) behind the lead foot, never across it. */
+const SLIDE_MIN_FOOT_GAP = 0.32;
 
 export function nativeTwoBone(
   shoulder: THREE.Vector3, target: THREE.Vector3, upper: number, lower: number, preference: THREE.Vector3,
@@ -633,10 +635,34 @@ export function attachNativePlayer(
           knee: new THREE.Vector3(-towards * 0.08, -0.38, 0.22),
         },
       } as Record<Side, { foot: THREE.Vector3; knee: THREE.Vector3 }>;
+      // Feet go onto the court quickly (a part-way blend left the trailing foot
+      // hanging in the air), stay within the leg's reach (an unreachable goal
+      // left it floating short of the floor) and never cross: the trailing
+      // foot stays on its own side of the lead foot.
+      const grounded = THREE.MathUtils.smoothstep(slideLegs, 0, 0.35);
+      const targets = {} as Record<Side, THREE.Vector3>;
+      for (const side of [lead, trail]) {
+        const current = pose.point(`foot_${side}`);
+        const target = current.clone().lerp(goals[side].foot, slideLegs);
+        target.y = THREE.MathUtils.lerp(current.y, ANKLE_FLOOR, grounded);
+        const hip = pose.point(`thigh_${side}`);
+        const reach = (legs[side].lengths[0] + legs[side].lengths[1]) * 0.97;
+        const drop = Math.min(Math.abs(hip.y - target.y), reach * 0.999);
+        const across = new THREE.Vector2(target.x - hip.x, target.z - hip.z);
+        const room = Math.sqrt(reach * reach - drop * drop);
+        if (across.length() > room) {
+          across.setLength(room);
+          target.x = hip.x + across.x;
+          target.z = hip.z + across.y;
+        }
+        targets[side] = target;
+      }
+      const gap = (targets[lead].x - targets[trail].x) * towards;
+      if (gap < SLIDE_MIN_FOOT_GAP) targets[trail].x -= (SLIDE_MIN_FOOT_GAP - gap) * towards;
       for (const side of [lead, trail]) {
         const hip = pose.point(`thigh_${side}`);
         const foot = pose.rotation(`foot_${side}`);
-        const target = pose.point(`foot_${side}`).lerp(goals[side].foot, slideLegs);
+        const target = targets[side];
         const solved = nativeTwoBone(
           hip, target, legs[side].lengths[0], legs[side].lengths[1], hip.clone().add(goals[side].knee),
         );

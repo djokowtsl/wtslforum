@@ -219,6 +219,8 @@ export type LiveCourtSkidMark = {
   z: number;
   heading: number;
   intensity: number;
+  /** A slide's long scuff, or one shoe print from a running step (clay). */
+  kind?: 'slide' | 'step';
 };
 
 /** Source-positioned marks can be replayed after a seek and retained across points. */
@@ -230,8 +232,9 @@ export function deriveLiveCourtSkidMarks(
   const fps = Number.isFinite(framesPerSecond) && framesPerSecond > 0 ? framesPerSecond : 60;
   const marks: LiveCourtSkidMark[] = [];
   let sampleIndex = 1;
+  const stepFoot = [0, 0];
   for (const event of events) {
-    if (event.kind !== 'slide') continue;
+    if (event.kind !== 'slide' && event.kind !== 'footstep') continue;
     while (sampleIndex < samples.length && samples[sampleIndex].frame < event.frame) sampleIndex += 1;
     const current = samples[sampleIndex];
     const before = samples[sampleIndex - 1];
@@ -243,8 +246,21 @@ export function deriveLiveCourtSkidMarks(
     const dx = (current.values[xIndex] - before.values[xIndex]) * 0.01;
     const dz = (current.values[zIndex] - before.values[zIndex]) * 0.01;
     const speed = Math.hypot(dx, dz) / seconds;
+    if (event.kind === 'footstep') {
+      // A shoe print under one foot (alternating), pointing the way he runs.
+      if (speed < 1.2 || speed > 9) continue;
+      const foot = (stepFoot[event.player - 1] ^= 1) ? 1 : -1;
+      const heading = Math.atan2(dz, dx);
+      marks.push({
+        frame: event.frame, player: event.player, kind: 'step',
+        x: current.values[xIndex] * 0.01 - Math.sin(heading) * 0.12 * foot,
+        z: current.values[zIndex] * 0.01 + Math.cos(heading) * 0.12 * foot,
+        heading, intensity: Math.min(1, speed / 6),
+      });
+      continue;
+    }
     if (speed < 1.5 || speed > 9) continue;
-    marks.push({
+    marks.push({ kind: 'slide',
       frame: event.frame, player: event.player,
       x: (before.values[xIndex] + current.values[xIndex]) * 0.005,
       z: (before.values[zIndex] + current.values[zIndex]) * 0.005,
@@ -382,7 +398,7 @@ export function liveCourtTrajectoryCue(
 /** Seconds before a shot's contact that a slide into it starts. */
 const SHOT_SLIDE_LEAD_SECONDS = 0.2;
 /** Away from a shot, only a clay court slides, and only from this speed (m/s). */
-const CLAY_RECOVERY_SLIDE_SPEED = 3.6;
+const CLAY_RECOVERY_SLIDE_SPEED = 4.3;
 /** And not again within this many seconds. */
 const RECOVERY_SLIDE_COOLDOWN_SECONDS = 2.5;
 
@@ -447,7 +463,8 @@ export function deriveLiveCourtFootworkEvents(
         (realistic
           ? options?.surface === 'clay'
             && speed >= CLAY_RECOVERY_SLIDE_SPEED
-            && (braking || turning)
+            // A real stop out of a sprint, not just easing off.
+            && braking
             && current.frame - lastSlide[player] >= frameRate * RECOVERY_SLIDE_COOLDOWN_SECONDS
             && !nearShotSlide(side, current.frame)
           : speed >= 2.2

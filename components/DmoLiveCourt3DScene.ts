@@ -69,7 +69,7 @@ export type CourtFixtureRig = {
 };
 
 export type CourtSurfaceEffects = {
-  addSkidMark: (x: number, z: number, heading: number, intensity: number) => void;
+  addSkidMark: (x: number, z: number, heading: number, intensity: number, kind?: 'slide' | 'step') => void;
   clearSkidMarks: () => void;
   net: CourtNetRig;
 };
@@ -1084,7 +1084,29 @@ export function buildCourt(
       skidCount,
     )
     : null;
+  // Shoe prints from running steps: smaller and fainter, and many more of them
+  // over a match (the court isn't brushed during a set).
+  const stepCount = 8192;
+  const stepMesh = skidTexture
+    ? new THREE.InstancedMesh(
+      new THREE.PlaneGeometry(0.3, 0.12),
+      new THREE.MeshBasicMaterial({
+        map: skidTexture, color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false,
+        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+        side: THREE.DoubleSide, toneMapped: false,
+      }),
+      stepCount,
+    )
+    : null;
   const markDummy = new THREE.Object3D();
+  if (stepMesh) {
+    stepMesh.frustumCulled = false;
+    markDummy.position.set(0, -5, 0); markDummy.scale.set(0, 0, 0); markDummy.updateMatrix();
+    for (let index = 0; index < stepCount; index += 1) stepMesh.setMatrixAt(index, markDummy.matrix);
+    stepMesh.instanceMatrix.needsUpdate = true;
+    scene.add(stepMesh);
+  }
+  let nextStepIndex = 0;
   if (skidMesh) {
     skidMesh.frustumCulled = false;
     for (let index = 0; index < skidCount; index += 1) {
@@ -1102,10 +1124,22 @@ export function buildCourt(
     -Math.PI / 2,
   );
   const surfaceEffects: CourtSurfaceEffects = {
-    addSkidMark: (x, z, heading, intensity) => {
+    addSkidMark: (x, z, heading, intensity, kind = 'slide') => {
       if (!skidMesh) return;
       // Keep the whole mark (not merely its center) on the clay apron.
       if (surface === 'clay' && (Math.abs(x) > 20.35 || Math.abs(z) > 10.35)) return;
+      if (kind === 'step') {
+        if (!stepMesh) return;
+        markDummy.position.set(x, 0.005, z);
+        markDummy.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -heading).multiply(planeRotation);
+        const step = 0.9 + THREE.MathUtils.clamp(intensity, 0, 1) * 0.25;
+        markDummy.scale.set(step, step, 1);
+        markDummy.updateMatrix();
+        stepMesh.setMatrixAt(nextStepIndex % stepCount, markDummy.matrix);
+        nextStepIndex += 1;
+        stepMesh.instanceMatrix.needsUpdate = true;
+        return;
+      }
       markDummy.position.set(x, 0.006, z);
       markDummy.quaternion
         .setFromAxisAngle(new THREE.Vector3(0, 1, 0), -heading)
@@ -1127,6 +1161,12 @@ export function buildCourt(
       }
       nextSkidIndex = 0;
       skidMesh.instanceMatrix.needsUpdate = true;
+      if (stepMesh) {
+        markDummy.position.set(0, -5, 0); markDummy.scale.set(0, 0, 0); markDummy.updateMatrix();
+        for (let index = 0; index < stepCount; index += 1) stepMesh.setMatrixAt(index, markDummy.matrix);
+        nextStepIndex = 0;
+        stepMesh.instanceMatrix.needsUpdate = true;
+      }
     },
     net: netRig,
   };

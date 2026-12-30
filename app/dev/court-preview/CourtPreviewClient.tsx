@@ -57,7 +57,7 @@ function Preview() {
   return (
     <main style={{ padding: 0 }}>
       <DmoLiveCourt3D snapshot={previewSnapshot(q.get('stadium'), q.get('rally') === '1')} surface={surface as never}
-        playbackSpeed={1 as never} fullReplay={q.get('rally') === '1'} isWta={q.get('wta') === '1'} playerCharacters={[q.get('p1'), q.get('p2')]} />
+        playbackSpeed={1 as never} fullReplay={q.get('rally') === '1'} initialReplayFrame={q.get('frame') ? Number(q.get('frame')) : null} isWta={q.get('wta') === '1'} playerCharacters={[q.get('p1'), q.get('p2')]} />
     </main>
   );
 }

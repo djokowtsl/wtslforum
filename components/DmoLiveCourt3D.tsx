@@ -887,11 +887,13 @@ function ThreeCourt({
       sampleBufferRef.current,
       { allowPendingPointEnd: !fullReplay },
     );
-    const skidHistory = new Map(skidMarksRef.current.map(mark => [`${mark.frame}:${mark.player}`, mark]));
+    const markKey = (mark: LiveCourtSkidMark) => `${mark.frame}:${mark.player}:${mark.kind ?? 'slide'}`;
+    const skidHistory = new Map(skidMarksRef.current.map(mark => [markKey(mark), mark]));
     for (const mark of deriveLiveCourtSkidMarks(
       sampleBufferRef.current, footworkEvents, snapshot.frameRate ?? TE4_DMO_FRAMES_PER_SECOND,
-    )) skidHistory.set(`${mark.frame}:${mark.player}`, mark);
-    const nextSkids = [...skidHistory.values()].sort((a, b) => a.frame - b.frame || a.player - b.player).slice(-2048);
+    )) skidHistory.set(markKey(mark), mark);
+    // A whole match's worth: slides and every running step's shoe print.
+    const nextSkids = [...skidHistory.values()].sort((a, b) => a.frame - b.frame || a.player - b.player).slice(-10240);
     if (nextSkids.length !== skidMarksRef.current.length
       || nextSkids.at(-1)?.frame !== skidMarksRef.current.at(-1)?.frame) {
       skidMarksRef.current = nextSkids;
@@ -1987,7 +1989,8 @@ function ThreeCourt({
         frame < lastWalkFrame ? Number.POSITIVE_INFINITY : replaySeconds,
         0.12,
       );
-      const stanceHalfWidth = 0.15 + ready * 0.2;
+      // The return stance: feet wider than the shoulders, weight low (was 0.2, too narrow).
+      const stanceHalfWidth = 0.15 + ready * 0.27;
       const slideSpread = slideDirection * slideWeight * 0.15;
       const landing = 1 - slideWeight * 0.8;
       const leftLift = (stepA.lift + jump + splitStep) * landing;
@@ -2843,7 +2846,7 @@ function ThreeCourt({
         }
         while (nextSkidMark < skidTimeline.length && skidTimeline[nextSkidMark].frame <= currentFrame) {
           const mark = skidTimeline[nextSkidMark++];
-          courtEffects.addSkidMark(mark.x, mark.z, mark.heading, mark.intensity);
+          courtEffects.addSkidMark(mark.x, mark.z, mark.heading, mark.intensity, mark.kind);
         }
         lastSkidFrame = currentFrame;
         if (lastCrowdEventFrame === null) {

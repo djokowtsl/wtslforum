@@ -42,11 +42,14 @@ test('a shot is measured from the run-in, the stop and the reach', () => {
 });
 
 test('slides depend on the surface: clay often, hard flat out only, grass never', () => {
-  const clayRun = measureDmoShot(run({ speed: 4.0, reach: 1.1 }), shot(300), FPS);
+  const clayRun = measureDmoShot(run({ speed: 4.5, reach: 1.25 }), shot(300), FPS);
   assert.equal(classifyDmoShotMovement(clayRun, 'clay'), 'slide');
   assert.equal(classifyDmoShotMovement(clayRun, 'hard'), null);
   assert.equal(classifyDmoShotMovement(clayRun, 'grass'), null);
-  const flatOut = measureDmoShot(run({ speed: 5, reach: 1.5 }), shot(300), FPS);
+  const flatOut = measureDmoShot(run({ speed: 5.4, reach: 1.6 }), shot(300), FPS);
+  // A moderate run to a ball within easy reach no longer slides, even on clay.
+  const easy = measureDmoShot(run({ speed: 4.0, reach: 1.1 }), shot(300), FPS);
+  assert.equal(classifyDmoShotMovement(easy, 'clay'), null);
   assert.equal(classifyDmoShotMovement(flatOut, 'hard'), 'slide');
   assert.equal(classifyDmoShotMovement(flatOut, 'grass'), 'stretch', 'grass: a stretch, not a slide');
   const noStop = measureDmoShot(run({ speed: 4.5, reach: 1.2, brake: false }), shot(300), FPS);
