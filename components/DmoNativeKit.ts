@@ -344,6 +344,8 @@ function applyPlayerBody(body: THREE.SkinnedMesh, shape: PlayerBodyShape) {
     const parent = bone.parent!;
     const delta = worldMove(bone).clone().sub(worldMove(parent));
     if (delta.lengthSq() < 1e-12) continue;
+    // Recorded motions are checked against the stock rig's joints, so keep where this one was.
+    if (!bone.userData.preBodyPosition) bone.userData.preBodyPosition = bone.position.toArray();
     parent.updateWorldMatrix(true, false);
     const parentRotation = new THREE.Matrix3().setFromMatrix4(parent.matrixWorld.clone().invert());
     bone.position.add(delta.applyMatrix3(parentRotation));
