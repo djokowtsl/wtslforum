@@ -1,15 +1,14 @@
 import * as THREE from 'three';
 
 /**
- * Realistic materials for the two players: kit fabric reads as woven sports fabric (fine knit relief
- * and the soft sheen of polyester), skin gets fine pore relief and a soft sheen instead of a plastic
+ * Realistic materials for the two players: kit fabric reads as sports fabric (jersey knit, polo piqué
+ * or a shorts weave, with soft rumples and the sheen of polyester), skin gets fine pore relief and a soft sheen instead of a plastic
  * highlight. Textures are generated once in the browser and shared by both players.
  *
  * Applied at the end of dressing. Kit pieces are recognised by name ("native-tennis-*",
  * "native-polo-*"), skin by `material.userData.wtslSkin`.
  */
 
-let knitNormal: THREE.Texture | null = null;
 let poreNormal: THREE.Texture | null = null;
 
 function normalFromHeight(size: number, height: (x: number, y: number) => number, strength: number) {
@@ -38,16 +37,79 @@ function normalFromHeight(size: number, height: (x: number, y: number) => number
   return texture;
 }
 
-/** Jersey knit: rows of small interlocking loops. */
-function knitTexture() {
-  if (knitNormal || typeof document === 'undefined') return knitNormal;
-  knitNormal = normalFromHeight(128, (x, y) => {
-    const row = Math.floor(y / 8), offset = row % 2 ? 4 : 0;
-    const lx = ((x + offset) % 8) / 8 - 0.5, ly = (y % 8) / 8 - 0.5;
-    return Math.max(0, 1 - Math.hypot(lx * 1.6, ly * 2.2) * 2) * 0.8 + ((x * 7 + y * 13) % 17) / 17 * 0.08;
-  }, 2.2);
-  knitNormal?.repeat.set(26, 26);
-  return knitNormal;
+export type FabricKind = 'jersey' | 'pique' | 'weave';
+
+const FABRIC_KIND: Record<FabricKind, number> = { jersey: 0, pique: 1, weave: 2 };
+
+/**
+ * Fabric relief worked out in the shader from the garment's own rest-pose
+ * surface (the kit shells have no UVs): jersey knit loops, polo piqué cells or
+ * a fine shorts weave at true scale (a few millimetres), plus soft rumples.
+ * The fine pattern fades out once it is smaller than a pixel, so it never
+ * shimmers at broadcast distance; up close it reads as knitted fabric.
+ */
+export function applyFabricRelief(material: THREE.MeshStandardMaterial, kind: FabricKind, strength = 1) {
+  material.userData.fabricKind = kind;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.fabricKind = { value: FABRIC_KIND[kind] };
+    shader.uniforms.fabricStrength = { value: strength };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vFabricPos;\nvarying vec3 vFabricNormal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFabricPos = position;\nvFabricNormal = normal;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vFabricPos;
+varying vec3 vFabricNormal;
+uniform float fabricKind;
+uniform float fabricStrength;
+float fabricHash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float fabricNoise(vec3 p) {
+  vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(fabricHash(i), fabricHash(i + vec3(1,0,0)), f.x), mix(fabricHash(i + vec3(0,1,0)), fabricHash(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(fabricHash(i + vec3(0,0,1)), fabricHash(i + vec3(1,0,1)), f.x), mix(fabricHash(i + vec3(0,1,1)), fabricHash(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+float fabricPattern(vec2 p) {
+  if (fabricKind < 0.5) {
+    // Jersey: columns of V-shaped loops, about 1.5 mm wide and 2 mm tall.
+    vec2 c = p / vec2(0.0015, 0.002);
+    float x = fract(c.x) - 0.5, y = fract(c.y);
+    float leg = abs(abs(x) - (0.5 - y) * 0.42 - 0.1);
+    return 1.0 - smoothstep(0.0, 0.22, leg);
+  }
+  if (fabricKind < 1.5) {
+    // Piqué: a honeycomb of raised cells, about 3 mm.
+    vec2 c = p / 0.003;
+    c.x += 0.5 * mod(floor(c.y), 2.0);
+    vec2 f = fract(c) - 0.5;
+    return 1.0 - smoothstep(0.18, 0.5, length(f * vec2(1.0, 1.25)));
+  }
+  // Shorts: a fine twill.
+  vec2 c = p / 0.0012;
+  return 0.5 + 0.5 * sin((c.x + c.y) * 3.14159);
+}
+float fabricHeight() {
+  vec3 w = pow(abs(normalize(vFabricNormal)), vec3(4.0)); w /= (w.x + w.y + w.z + 1e-5);
+  float pixel = length(fwidth(vFabricPos));
+  float fine = (1.0 - smoothstep(0.0006, 0.0016, pixel));
+  float knit = w.x * fabricPattern(vFabricPos.yz) + w.y * fabricPattern(vFabricPos.xz) + w.z * fabricPattern(vFabricPos.xy);
+  float rumple = fabricNoise(vFabricPos * 22.0) * 0.6 + fabricNoise(vFabricPos * 55.0) * 0.4;
+  return knit * fine * 0.35 + rumple * (1.0 - smoothstep(0.004, 0.02, pixel)) * 1.4;
+}
+vec3 fabricPerturb(vec3 surfPos, vec3 surfNorm, vec2 dHdxy, float faceDir) {
+  vec3 sx = normalize(dFdx(surfPos)), sy = normalize(dFdy(surfPos));
+  vec3 r1 = cross(sy, surfNorm), r2 = cross(surfNorm, sx);
+  float det = dot(sx, r1) * faceDir;
+  vec3 grad = sign(det) * (dHdxy.x * r1 + dHdxy.y * r2);
+  return normalize(abs(det) * surfNorm - grad);
+}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{
+  float h = fabricHeight();
+  normal = fabricPerturb(-vViewPosition, normal, vec2(dFdx(h), dFdy(h)) * fabricStrength, faceDirection);
+}`);
+  };
+  material.customProgramCacheKey = () => `wtsl-fabric-${kind}`;
+  material.needsUpdate = true;
 }
 
 /** Skin: fine pores and creases. */
@@ -82,10 +144,12 @@ function upgrade(mesh: THREE.Mesh, kind: 'fabric' | 'skin') {
     if (material.transparent) return material;
     const physical = toPhysical(material);
     if (kind === 'fabric') {
-      const knit = knitTexture();
-      if (knit && !physical.normalMap) { physical.normalMap = knit; physical.normalScale.set(0.35, 0.35); }
-      physical.roughness = Math.max(physical.roughness, 0.72);
-      physical.sheen = 0.55;                       // polyester performance fabric
+      const name = mesh.name;
+      const fabric: FabricKind = /shorts|skirt/.test(name) ? 'weave'
+        : name.startsWith('native-polo-') || mesh.userData.neckStyle === 'polo' ? 'pique' : 'jersey';
+      applyFabricRelief(physical, fabric);
+      physical.roughness = Math.max(physical.roughness, fabric === 'weave' ? 0.8 : 0.72);
+      physical.sheen = fabric === 'weave' ? 0.35 : 0.55;   // polyester performance fabric
       physical.sheenRoughness = 0.5;
       physical.sheenColor = new THREE.Color(physical.vertexColors ? 0xffffff : physical.color).lerp(new THREE.Color(0xffffff), 0.35);
     } else {

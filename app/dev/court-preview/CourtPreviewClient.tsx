@@ -39,7 +39,7 @@ function Preview() {
   return (
     <main style={{ padding: 0 }}>
       <DmoLiveCourt3D snapshot={previewSnapshot(q.get('stadium'))} surface={surface as never}
-        playbackSpeed={1 as never} isWta={q.get('wta') === '1'} playerCharacters={[null, null]} />
+        playbackSpeed={1 as never} isWta={q.get('wta') === '1'} playerCharacters={[q.get('p1'), q.get('p2')]} />
     </main>
   );
 }

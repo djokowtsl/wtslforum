@@ -195,6 +195,8 @@ import { DIVERSE_SPECTATORS } from '../lib/dmoSpectatorRoster';
 import { ATP_PLAYER_KITS, WTA_PLAYER_KITS, aimNativePlayerEyes } from './DmoNativeKit';
 import { loadPlayerHeads } from './DmoPlayerHeads';
 import { loadPlayerBodies } from './DmoPlayerBodies';
+import { loadPlayerHair } from './DmoPlayerHair';
+import { loadPlayerSkins } from './DmoPlayerSkins';
 import { selectDmoPlayerKitIndices } from '@/lib/dmoPlayerWardrobe.mjs';
 import { racketCarryOrientation, racketContactOrientation, racketGripElbow, racketGripWrist } from './DmoRacketOrientation';
 import type { StadiumScoreboardData } from './DmoStadiumArchitecture';
@@ -1183,16 +1185,22 @@ function ThreeCourt({
     let detailedPlayersReady = false;
     let playerHeadsRetained = false;
     setModelStatus('loading');
+    const playerHeadsLoad = loadPlayerHeads(isWta ? 'female' : 'male',
+      selectedPlayerKits.map(kit => kit.faceSeed ?? kit.id),
+      selectedPlayerKits.map(kit => kit.skinColor),
+      modelLoad.signal, modelAssetBase);
     Promise.allSettled([
       loadHumanModel(isWta ? 'female' : 'male', 'player', modelLoad.signal, modelAssetBase,
         playerBundledMotions?.find(Boolean)?.schema.modelHash),
       // Real faces for the two players (each keeps theirs from match to match).
-      loadPlayerHeads(isWta ? 'female' : 'male',
-        selectedPlayerKits.map(kit => kit.faceSeed ?? kit.id),
-        selectedPlayerKits.map(kit => kit.skinColor),
-        modelLoad.signal, modelAssetBase),
+      playerHeadsLoad,
       // Each player's build from their height and weight in the WTSL mod.
       loadPlayerBodies(isWta ? 'female' : 'male', playerAppearances, modelLoad.signal, modelAssetBase),
+      // MakeHuman photo skins (matched to each complexion) and hair (in each kit's style).
+      // Skins follow the body colour each player ends up with (their complexion, else their face's).
+      playerHeadsLoad.catch(() => [null, null]).then(heads => loadPlayerSkins(isWta ? 'female' : 'male',
+        selectedPlayerKits.map((kit, index) => kit.skinColor ?? heads[index]?.skin ?? null), modelLoad.signal, modelAssetBase)),
+      loadPlayerHair(selectedPlayerKits.map(kit => (isWta ? kit.femaleHairStyle : kit.maleHairStyle)), modelLoad.signal, modelAssetBase),
       loadSpectatorModel('male', 'far', modelLoad.signal, modelAssetBase),
       loadSpectatorModel('female', 'far', modelLoad.signal, modelAssetBase),
       loadHumanModel('male', 'crowd-high', modelLoad.signal, modelAssetBase),
@@ -1203,7 +1211,7 @@ function ThreeCourt({
     ]).then((results) => {
       try {
         if (modelLoad.signal.aborted) return;
-        const [player, playerHeads, playerBodies, maleCrowd, femaleCrowd, maleStaff, femaleStaff, maleHighDetailCrowd, femaleHighDetailCrowd, ...diverseCrowd] = results;
+        const [player, playerHeads, playerBodies, playerSkins, playerHair, maleCrowd, femaleCrowd, maleStaff, femaleStaff, maleHighDetailCrowd, femaleHighDetailCrowd, ...diverseCrowd] = results;
         if (player.status === 'fulfilled') {
           // Without the head files, players fall back to sculpted faces.
           const heads = playerHeads.status === 'fulfilled' ? playerHeads.value : [null, null];
@@ -1211,10 +1219,12 @@ function ThreeCourt({
           playerHeadsRetained = true;
           // Without the body files, players keep the old width scaling.
           const bodies = playerBodies.status === 'fulfilled' ? playerBodies.value : [null, null];
+          const skins = playerSkins.status === 'fulfilled' ? playerSkins.value : [null, null];
+          const hair = playerHair.status === 'fulfilled' ? playerHair.value : [null, null];
           attachHumanPlayer(player.value, players[0], PALETTE.shirtOne, undefined, undefined,
-            { ...selectedPlayerKits[0], head: heads[0], body: bodies[0] }, 0, playerBundledMotions?.[0] ?? undefined);
+            { ...selectedPlayerKits[0], head: heads[0], body: bodies[0], skin: skins[0], hair: hair[0] }, 0, playerBundledMotions?.[0] ?? undefined);
           attachHumanPlayer(player.value, players[1], PALETTE.shirtTwo, undefined, undefined,
-            { ...selectedPlayerKits[1], head: heads[1], body: bodies[1] }, 1, playerBundledMotions?.[1] ?? undefined);
+            { ...selectedPlayerKits[1], head: heads[1], body: bodies[1], skin: skins[1], hair: hair[1] }, 1, playerBundledMotions?.[1] ?? undefined);
           players.forEach(({ root }, index) => {
             // The body shape carries the player's build, so drop the flat width stretch.
             const width = root.userData.bodyWidthScale;
@@ -1261,7 +1271,11 @@ function ThreeCourt({
           if (result.value instanceof THREE.Object3D) {
             disposeHumanModel(result.value, modelLoad.signal.aborted);
           } else if (!playerHeadsRetained) {
-            result.value.forEach(entry => { if (entry && 'texture' in entry) entry.texture.dispose(); });
+            result.value.forEach(entry => {
+              if (!entry) return;
+              if ('texture' in entry) entry.texture.dispose();
+              if ('detailNormal' in entry) entry.detailNormal?.dispose();
+            });
           }
         });
       }
