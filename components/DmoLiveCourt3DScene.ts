@@ -2271,6 +2271,7 @@ export function makePlayer(
   const physicalScale = appearance
     ? dmoCharacterBodyScale(appearance.heightCm, appearance.weightKg, isWta)
     : { width: 1, height: 1 };
+  root.userData.bodyWidthScale = physicalScale.width;
   root.scale.set(
     statureScale * physicalScale.width,
     statureScale * physicalScale.height,

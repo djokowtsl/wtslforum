@@ -1,4 +1,5 @@
 import type { PlayerHead } from './DmoPlayerHeads';
+import type { PlayerBodyShape } from './DmoPlayerBodies';
 import * as THREE from 'three';
 import { enhancePlayerMaterials } from './DmoPlayerMaterials';
 
@@ -305,6 +306,77 @@ function sculptFace(body: THREE.SkinnedMesh, head: THREE.Bone, face: FaceShape) 
   return sockets.map((socket, s) => ({ centre: socket.centre.clone().add(socketMoves[s]), radius: socket.radius }));
 }
 
+/**
+ * Reshape a native body (before garments are built): move its vertices and
+ * joints, re-bind the skeleton at the new rest pose, and refresh normals.
+ * Returns false if the shape doesn't fit this model.
+ */
+function applyPlayerBody(body: THREE.SkinnedMesh, shape: PlayerBodyShape) {
+  const geometry = body.geometry;
+  const positions = geometry.getAttribute('position');
+  if (positions.count !== shape.vertexCount) return false;
+  body.updateMatrixWorld(true);
+  const toBody = new THREE.Matrix3().setFromMatrix4(body.matrixWorld.clone().invert());
+  const move = new THREE.Vector3();
+  for (let v = 0; v < positions.count; v++) {
+    move.set(shape.displacement[v * 3], shape.displacement[v * 3 + 1], shape.displacement[v * 3 + 2]).applyMatrix3(toBody);
+    positions.setXYZ(v, positions.getX(v) + move.x, positions.getY(v) + move.y, positions.getZ(v) + move.z);
+  }
+  positions.needsUpdate = true;
+
+  // Joints, root first: a child's own move is what's left after its parent's.
+  const skeleton = body.skeleton;
+  const moved = new Map<THREE.Bone, THREE.Vector3>();
+  const worldMove = (bone: THREE.Object3D): THREE.Vector3 => {
+    if (!(bone instanceof THREE.Bone)) return new THREE.Vector3();
+    const known = moved.get(bone);
+    if (known) return known;
+    const own = shape.joints.get(bone.name) ?? worldMove(bone.parent!);
+    moved.set(bone, own);
+    return own;
+  };
+  const depth = (bone: THREE.Object3D) => { let d = 0; for (let p = bone.parent; p; p = p.parent) d++; return d; };
+  const ordered = [...skeleton.bones].sort((a, b) => depth(a) - depth(b));
+  for (const bone of ordered) {
+    if (!shape.joints.has(bone.name)) continue; // helpers ride with their parents
+    const parent = bone.parent!;
+    const delta = worldMove(bone).clone().sub(worldMove(parent));
+    if (delta.lengthSq() < 1e-12) continue;
+    parent.updateWorldMatrix(true, false);
+    const parentRotation = new THREE.Matrix3().setFromMatrix4(parent.matrixWorld.clone().invert());
+    bone.position.add(delta.applyMatrix3(parentRotation));
+    bone.updateMatrixWorld(true);
+  }
+  skeleton.calculateInverses();
+
+  // Normals over the new shape, merged across seam copies.
+  const normals = geometry.getAttribute('normal');
+  if (normals && geometry.index) {
+    const keyOf = (i: number) => `${Math.round(positions.getX(i) * 1e5)},${Math.round(positions.getY(i) * 1e5)},${Math.round(positions.getZ(i) * 1e5)}`;
+    const keys = Array.from({ length: positions.count }, (_, i) => keyOf(i));
+    const sums = new Map<string, THREE.Vector3>();
+    const index = geometry.index;
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    for (let f = 0; f < index.count; f += 3) {
+      const i0 = index.getX(f), i1 = index.getX(f + 1), i2 = index.getX(f + 2);
+      a.fromBufferAttribute(positions, i0);
+      b.fromBufferAttribute(positions, i1).sub(a);
+      c.fromBufferAttribute(positions, i2).sub(a);
+      const n = b.cross(c);
+      for (const i of [i0, i1, i2]) {
+        const sum = sums.get(keys[i]);
+        if (sum) sum.add(n); else sums.set(keys[i], n.clone());
+      }
+    }
+    for (let i = 0; i < positions.count; i++) {
+      const n = sums.get(keys[i]);
+      if (n && n.lengthSq() > 0) { n.normalize(); normals.setXYZ(i, n.x, n.y, n.z); }
+    }
+    normals.needsUpdate = true;
+  }
+  return true;
+}
+
 function shapeWtaBody(body: THREE.SkinnedMesh, model: THREE.Group) {
   const positions = body.geometry.getAttribute('position');
   const skinIndex = body.geometry.getAttribute('skinIndex');
@@ -389,6 +461,8 @@ export type NativePlayerKit = {
   faceSeed?: string | null;
   /** A real face for this player (see DmoPlayerHeads); without one, a sculpted face. */
   head?: PlayerHead | null;
+  /** This player's MakeHuman body from their height and weight (see DmoPlayerBodies). */
+  body?: PlayerBodyShape | null;
   accentColor: number;
   hairColor: number;
   maleHairStyle: MaleHairStyle;
@@ -1285,7 +1359,10 @@ export function dressNativePlayer(
   let headGuide: HeadGuide | null = null;
   for (const body of bodies) {
     body.geometry = body.geometry.clone();
-    if (female) shapeWtaBody(body, model);
+    // A MakeHuman body for this player's build; the old WTA shaping is the fallback.
+    const shaped = kit.body ? applyPlayerBody(body, kit.body) : false;
+    if (shaped) model.userData.makeHumanBody = { muscle: kit.body!.muscle, weight: kit.body!.weight };
+    if (female && !shaped) shapeWtaBody(body, model);
     // Each player's own face, and where their eyes go: a real transplanted
     // face when one is given, otherwise a sculpted one.
     const face = faceShapeFor(kit.faceSeed || kit.id, female);
