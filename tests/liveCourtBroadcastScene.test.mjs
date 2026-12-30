@@ -33,6 +33,8 @@ const courtSurfaceApi = await loadTs('../lib/te4DmoSurface.ts');
 const crowdDensityApi = await loadTs('../lib/dmoCrowdDensity.ts');
 const liveCourtPlayerColorsApi = await loadTs('../lib/liveCourtPlayerColors.ts');
 const sceneApi = await loadTs('../components/DmoLiveCourt3DScene.ts', {
+  './DmoCourtSurfaces': await loadTs('../components/DmoCourtSurfaces.ts'),
+  '@/lib/dmoVenueCourtColors': await loadTs('../lib/dmoVenueCourtColors.ts'),
   './DmoStadiumArchitecture': stadiumArchitectureApi,
   '../lib/dmoVenue': venueApi,
   '@/lib/te4DmoSurface': courtSurfaceApi,

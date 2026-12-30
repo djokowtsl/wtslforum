@@ -1,5 +1,6 @@
 import type { PlayerHead } from './DmoPlayerHeads';
 import * as THREE from 'three';
+import { enhancePlayerMaterials } from './DmoPlayerMaterials';
 
 /**
  * Skinned tennis garments share the native skeleton, including at the sleeves.
@@ -1302,6 +1303,7 @@ export function dressNativePlayer(
       color: bodySkin,
       roughness: 0.76,
     });
+    body.material.userData.wtslSkin = true; // upgraded to realistic skin at the end of dressing
     const positions = original.getAttribute('position'), normals = original.getAttribute('normal');
     const indices = original.index;
     if (!indices) throw new Error('Native body requires indexed skin geometry.');
@@ -1814,4 +1816,6 @@ export function dressNativePlayer(
   addGrooming(model, kit, kitIndex, female, headGuide);
   addEyes(model, kitIndex, headGuide);
   if (female) addWtaMakeupAndStuds(model, kitIndex, headGuide);
+  // Woven fabric and real skin instead of flat plastic colour.
+  enhancePlayerMaterials(model);
 }

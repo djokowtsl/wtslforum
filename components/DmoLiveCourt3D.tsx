@@ -180,6 +180,13 @@ import styles from './DmoLiveCourt3D.module.css';
 import CourtFullscreenButton from './CourtFullscreenButton';
 import CourtPictureInPictureButton from './CourtPictureInPictureButton';
 import { attachHumanPlayer, disposeHumanModel, loadHumanModel } from './DmoHumanModels';
+import {
+  HEMISPHERE_SCALE_WITH_ENVIRONMENT,
+  chooseDmoPostQuality,
+  createDmoEnvironmentLighting,
+  createDmoPostProcessing,
+  softenShadows,
+} from './DmoBroadcastRealism';
 import { bundledCaptureTiming, type BundledMotionSource } from './DmoBundledGroundstroke';
 import { attachHumanCourtStaff } from './DmoHumanCrowd';
 import { attachSpectatorCrowd, loadSpectatorModel, loadDiverseSpectatorModel } from './DmoSpectatorCrowd';
@@ -1034,7 +1041,6 @@ function ThreeCourt({
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
     renderer.shadowMap.enabled = dmoGraphicsShadowsAllowed(graphicsRecoveryRef.current);
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.className = styles.canvas;
     renderer.domElement.setAttribute('role', 'img');
     const initialPlayers = sceneDataRef.current.snapshot.players;
@@ -1055,9 +1061,18 @@ function ThreeCourt({
       sceneDataRef.current.scoreboard,
       sceneDataRef.current.snapshot.stadium,
     );
-    const broadcastLighting = createDmoBroadcastLighting(scene, renderer, isIndoor);
-    broadcastLightingRef.current = broadcastLighting;
-    broadcastLighting.apply(timeOfDayRef.current);
+    const broadcastLighting = createDmoBroadcastLighting(scene, renderer, isIndoor, HEMISPHERE_SCALE_WITH_ENVIRONMENT);
+    softenShadows(renderer, broadcastLighting.key, graphicsRecoveryRef.current.total === 0);
+    // Soft sky/stadium light and reflections on every surface (generated, no downloads).
+    const environmentLighting = createDmoEnvironmentLighting(scene, renderer, isIndoor);
+    let postProcessing: ReturnType<typeof createDmoPostProcessing> = null;
+    const applyBroadcastLook = (timeOfDay: BroadcastTimeOfDay) => {
+      broadcastLighting.apply(timeOfDay);
+      environmentLighting.apply(timeOfDay, broadcastLighting.sunPosition(timeOfDay));
+      postProcessing?.setTimeOfDay(timeOfDay);
+    };
+    broadcastLightingRef.current = { ...broadcastLighting, apply: applyBroadcastLook };
+    applyBroadcastLook(timeOfDayRef.current);
     const stadiumCameraData = scene.getObjectByName('wtsl-stadium-superstructure')?.userData;
     const stadiumCameraLimit = stadiumCameraData?.maxInteriorCameraDistance;
     const cameraMaxDistance = typeof stadiumCameraLimit === 'number' && Number.isFinite(stadiumCameraLimit)
@@ -1078,6 +1093,14 @@ function ThreeCourt({
       cameraMaxDistance,
     );
     const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 500);
+    // Ambient occlusion, floodlight bloom and a broadcast grade; lighter or off on weaker devices.
+    postProcessing = createDmoPostProcessing(renderer, scene, camera, chooseDmoPostQuality(
+      graphicsRecoveryRef.current.total,
+      Math.min(window.innerWidth, 1920),
+      Math.min(window.innerHeight, 1080),
+      window.devicePixelRatio || 1,
+    ));
+    postProcessing?.setTimeOfDay(timeOfDayRef.current);
     camera.position.copy(DEFAULT_CAMERA);
     camera.lookAt(0, 0.3, 0);
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -1345,6 +1368,7 @@ function ThreeCourt({
         window.devicePixelRatio || 1,
       ) * dmoGraphicsPixelScale(graphicsRecoveryRef.current));
       renderer.setSize(width, height, false);
+      postProcessing?.setSize(width, height, renderer.getPixelRatio());
       camera.aspect = width / height;
       const compactFrame = bounds.width <= 720;
       const sceneElement = sceneElementRef.current;
@@ -3238,7 +3262,8 @@ function ThreeCourt({
           transitionRef.current.style.opacity = '0';
         }
         if (!review) controls.update();
-        renderer.render(scene, camera);
+        if (postProcessing) postProcessing.render();
+        else renderer.render(scene, camera);
         if (!graphicsHasDrawnRef.current) graphicsHasDrawnRef.current = true;
         if (!drawnSinceBuild) {
           drawnSinceBuild = true;
@@ -3380,7 +3405,9 @@ function ThreeCourt({
 
     return () => {
       if (crowdRigRef.current === crowdRig) crowdRigRef.current = null;
-      if (broadcastLightingRef.current === broadcastLighting) broadcastLightingRef.current = null;
+      if (broadcastLightingRef.current?.key === broadcastLighting.key) broadcastLightingRef.current = null;
+      postProcessing?.dispose();
+      environmentLighting.dispose();
       stopRebuild();
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       if (cameraViewRef.current === 'custom') {

@@ -87,6 +87,8 @@ export function createDmoBroadcastLighting(
   scene: THREE.Scene,
   renderer: THREE.WebGLRenderer,
   indoor: boolean,
+  /** With environment lighting on, the flat ambient (hemisphere) light is scaled down by this. */
+  hemisphereScale = 1,
 ) {
   const hemisphere = new THREE.HemisphereLight(0xe2e4df, 0x34383a, 1.2);
   scene.add(hemisphere);
@@ -208,7 +210,7 @@ export function createDmoBroadcastLighting(
     // Time-of-day sky belongs above the open rim, never in holes between seats.
     scene.background = new THREE.Color(indoor ? 0x182129 : 0x26383b);
     if (scene.fog instanceof THREE.Fog) scene.fog.color.setHex(indoor ? 0x182129 : preset.fog);
-    hemisphere.intensity = preset.hemisphere;
+    hemisphere.intensity = preset.hemisphere * hemisphereScale;
     key.color.setHex(timeOfDay === 'evening' ? 0xffc18d : 0xfff0dc);
     key.intensity = preset.key;
     key.position.set(...preset.sunPosition);
@@ -238,5 +240,7 @@ export function createDmoBroadcastLighting(
     scene.userData.wtslBroadcastTimeOfDay = timeOfDay;
   };
 
-  return { apply };
+  /** Where the sun or main light sits for a time of day (for the environment lighting). */
+  const sunPosition = (timeOfDay: BroadcastTimeOfDay) => PRESETS[timeOfDay].sunPosition;
+  return { apply, key, sunPosition };
 }
