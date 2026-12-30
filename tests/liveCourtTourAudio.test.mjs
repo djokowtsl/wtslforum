@@ -108,7 +108,9 @@ test('court effect samples stay compact and surface labels remain distinct', asy
   assert.equal(new Set(profiles.map((profile) => profile.bounceHz.join(':'))).size, 4);
   assert.equal(new Set(profiles.map((profile) => profile.racketHz.join(':'))).size, 4);
   assert.doesNotMatch(threeCourt, /dmo-court-slide\.mp3/);
-  assert.match(fallbackCourt, /if \(event\.kind !== 'footstep'\) continue/);
+  assert.match(fallbackCourt, /if \(event\.kind !== 'footstep' && event\.kind !== 'slide'\) continue/);
+  const slide = await stat(new URL('../public/audio/xkt/court/slide/hard-01.mp3', import.meta.url));
+  assert.ok(slide.size > 1_000 && slide.size < 50_000, 'hard-court slide clips stay small');
 });
 
 test('the nonfunctional 3D court sound-test control is removed', () => {

@@ -60,6 +60,7 @@ import {
   deriveLiveCourtSoundEvents,
   loadCourtEffectSamples,
   playLiveCourtEffect as playCue,
+  type CourtEffectKind,
   updateLiveCourtFootstepContact,
   type CourtEffectSamples,
   type FootstepContactState,
@@ -536,7 +537,7 @@ function ThreeCourt({
   const activeApplauseRef = useRef(new Set<AudioBufferSourceNode>());
   const gruntsEnabledRef = useRef(gruntsEnabled);
   gruntsEnabledRef.current = gruntsEnabled;
-  const soundEventsRef = useRef<Array<{ frame: number; kind: 'racket' | 'bounce' | 'footstep' }>>([]);
+  const soundEventsRef = useRef<Array<{ frame: number; kind: CourtEffectKind }>>([]);
   const skidMarksRef = useRef<LiveCourtSkidMark[]>([]);
   const effectsVolumeRef = useRef(0.9);
   const footworkEventsRef = useRef<LiveCourtFootworkEvent[]>([]);
