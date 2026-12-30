@@ -4,6 +4,7 @@ import { resolveDmoVenueProfile, type DmoVenueProfile } from '../lib/dmoVenue';
 import type { Te4CourtSurface } from '@/lib/te4DmoTypes';
 import { courtSurfaceVisualProfile } from '@/lib/te4DmoSurface';
 import { courtSurfaceMaterial } from './DmoCourtSurfaces';
+import { venueCourtColors } from '@/lib/dmoVenueCourtColors';
 import { isCrowdSeatOccupied } from '@/lib/dmoCrowdDensity';
 import { LIVE_COURT_PLAYER_COLORS } from '../lib/liveCourtPlayerColors';
 import { addLowerBowlSectionStairs, buildStadiumArchitecture, isUpperBowlAccessGap } from './DmoStadiumArchitecture';
@@ -962,7 +963,7 @@ export function buildCourt(
   const runoffTexture = courtSurfaceTexture(surface, 'runoff');
   const runoff = new THREE.Mesh(
     new THREE.PlaneGeometry(42, 22),
-    courtSurfaceMaterial(surface, 'runoff', courtSurfaceVisualProfile(surface).runoff) ?? new THREE.MeshStandardMaterial({
+    courtSurfaceMaterial(surface, 'runoff', venueCourtColors(venueName, surface)?.runoff ?? courtSurfaceVisualProfile(surface).runoff) ?? new THREE.MeshStandardMaterial({
       color: runoffTexture ? 0xffffff : courtColor(surface, 'runoff'),
       map: runoffTexture ?? undefined,
       roughness: 0.94,
@@ -1018,7 +1019,7 @@ export function buildCourt(
   const playingTexture = courtSurfaceTexture(surface, 'playing');
   const playingSurface = new THREE.Mesh(
     new THREE.PlaneGeometry(COURT_LENGTH, COURT_WIDTH),
-    courtSurfaceMaterial(surface, 'playing', courtSurfaceVisualProfile(surface).playing) ?? new THREE.MeshStandardMaterial({
+    courtSurfaceMaterial(surface, 'playing', venueCourtColors(venueName, surface)?.playing ?? courtSurfaceVisualProfile(surface).playing) ?? new THREE.MeshStandardMaterial({
       color: playingTexture ? 0xffffff : courtColor(surface, 'playing'),
       map: playingTexture ?? undefined,
       roughness: 0.94,
