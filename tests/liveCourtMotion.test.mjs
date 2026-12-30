@@ -430,3 +430,22 @@ test('the server bounces the ball twice before the toss, only while the recordin
   assert.ok(Math.abs(liveCourtBallHeldSeconds(samples, 90, 30) - 2) < 0.1);
   assert.equal(liveCourtBallHeldSeconds([], 90, 30), 0);
 });
+
+test('a foot left pinned out to the side steps back under a player who has stopped', async () => {
+  const { settlePinnedFoot, PINNED_FOOT_MAX_OFFSET } = await import('../lib/liveCourtMotion.ts');
+  // Still running about: a pinned foot holds its spot, but never more than a stride away.
+  const running = settlePinnedFoot(0.9, -0.6, 0, 'right');
+  assert.ok(Math.abs(Math.hypot(running.ox, running.oz) - PINNED_FOOT_MAX_OFFSET) < 1e-9);
+  assert.equal(running.lift, 0);
+  const near = settlePinnedFoot(0.1, 0.05, 0, 'left');
+  assert.deepEqual([near.ox, near.oz], [0.1, 0.05]);
+  // Stopped: it lifts a little on the way back and ends under him.
+  const stepping = settlePinnedFoot(0.4, -0.2, 0.5, 'right');
+  assert.ok(stepping.lift > 0 && stepping.lift <= 0.07);
+  assert.ok(Math.hypot(stepping.ox, stepping.oz) < Math.hypot(0.4, -0.2));
+  const settled = settlePinnedFoot(0.4, -0.2, 1.2, 'right');
+  assert.deepEqual([settled.ox, settled.oz, settled.lift], [0, 0, 0]);
+  // The left foot goes first.
+  assert.ok(settlePinnedFoot(0.4, 0, 0.3, 'left').lift > 0);
+  assert.equal(settlePinnedFoot(0.4, 0, 0.3, 'right').lift, 0);
+});
