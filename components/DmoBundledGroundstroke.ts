@@ -116,7 +116,12 @@ export class DmoBundledGroundstroke {
       const bone = this.shadows.get(name);
       if (!bone || !this.targets.has(name)) throw new Error(`The player model is missing joint ${name}.`);
       const fixed = schema.fixedPose[index]?.p;
-      if (!fixed || bone.position.distanceTo(new THREE.Vector3(fixed.x, fixed.y, fixed.z)) > .0001) {
+      // A player's body shape moves some joints a little; the recording only drives rotations
+      // (and the pelvis), so it is checked against the stock rig the model was made from.
+      const stock = Array.isArray(bone.userData.preBodyPosition) && bone.userData.preBodyPosition.length === 3
+        ? new THREE.Vector3().fromArray(bone.userData.preBodyPosition as number[])
+        : bone.position;
+      if (!fixed || stock.distanceTo(new THREE.Vector3(fixed.x, fixed.y, fixed.z)) > .0001) {
         throw new Error(`The player model bind pose does not match recording joint ${name}.`);
       }
       this.bindWorld.set(name, bone.getWorldQuaternion(new THREE.Quaternion()));
