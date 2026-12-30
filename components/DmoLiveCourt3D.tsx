@@ -186,6 +186,7 @@ import { attachSpectatorCrowd, loadSpectatorModel, loadDiverseSpectatorModel } f
 import { DIVERSE_SPECTATORS } from '../lib/dmoSpectatorRoster';
 import { ATP_PLAYER_KITS, WTA_PLAYER_KITS, aimNativePlayerEyes } from './DmoNativeKit';
 import { loadPlayerHeads } from './DmoPlayerHeads';
+import { loadPlayerBodies } from './DmoPlayerBodies';
 import { selectDmoPlayerKitIndices } from '@/lib/dmoPlayerWardrobe.mjs';
 import { racketCarryOrientation, racketContactOrientation, racketGripElbow, racketGripWrist } from './DmoRacketOrientation';
 import type { StadiumScoreboardData } from './DmoStadiumArchitecture';
@@ -1166,6 +1167,8 @@ function ThreeCourt({
         selectedPlayerKits.map(kit => kit.faceSeed ?? kit.id),
         selectedPlayerKits.map(kit => kit.skinColor),
         modelLoad.signal, modelAssetBase),
+      // Each player's build from their height and weight in the WTSL mod.
+      loadPlayerBodies(isWta ? 'female' : 'male', playerAppearances, modelLoad.signal, modelAssetBase),
       loadSpectatorModel('male', 'far', modelLoad.signal, modelAssetBase),
       loadSpectatorModel('female', 'far', modelLoad.signal, modelAssetBase),
       loadHumanModel('male', 'crowd-high', modelLoad.signal, modelAssetBase),
@@ -1176,16 +1179,26 @@ function ThreeCourt({
     ]).then((results) => {
       try {
         if (modelLoad.signal.aborted) return;
-        const [player, playerHeads, maleCrowd, femaleCrowd, maleStaff, femaleStaff, maleHighDetailCrowd, femaleHighDetailCrowd, ...diverseCrowd] = results;
+        const [player, playerHeads, playerBodies, maleCrowd, femaleCrowd, maleStaff, femaleStaff, maleHighDetailCrowd, femaleHighDetailCrowd, ...diverseCrowd] = results;
         if (player.status === 'fulfilled') {
           // Without the head files, players fall back to sculpted faces.
           const heads = playerHeads.status === 'fulfilled' ? playerHeads.value : [null, null];
           // These textures are now referenced by the visible player materials.
           playerHeadsRetained = true;
+          // Without the body files, players keep the old width scaling.
+          const bodies = playerBodies.status === 'fulfilled' ? playerBodies.value : [null, null];
           attachHumanPlayer(player.value, players[0], PALETTE.shirtOne, undefined, undefined,
-            { ...selectedPlayerKits[0], head: heads[0] }, 0, playerBundledMotions?.[0] ?? undefined);
+            { ...selectedPlayerKits[0], head: heads[0], body: bodies[0] }, 0, playerBundledMotions?.[0] ?? undefined);
           attachHumanPlayer(player.value, players[1], PALETTE.shirtTwo, undefined, undefined,
-            { ...selectedPlayerKits[1], head: heads[1] }, 1, playerBundledMotions?.[1] ?? undefined);
+            { ...selectedPlayerKits[1], head: heads[1], body: bodies[1] }, 1, playerBundledMotions?.[1] ?? undefined);
+          players.forEach(({ root }, index) => {
+            // The body shape carries the player's build, so drop the flat width stretch.
+            const width = root.userData.bodyWidthScale;
+            if (bodies[index] && typeof width === 'number' && width > 0) {
+              root.scale.x /= width;
+              root.scale.z /= width;
+            }
+          });
           detailedPlayersReady = true;
         }
         if (maleCrowd.status === 'fulfilled' && femaleCrowd.status === 'fulfilled') {
@@ -1224,7 +1237,7 @@ function ThreeCourt({
           if (result.value instanceof THREE.Object3D) {
             disposeHumanModel(result.value, modelLoad.signal.aborted);
           } else if (!playerHeadsRetained) {
-            result.value.forEach(head => head?.texture.dispose());
+            result.value.forEach(entry => { if (entry && 'texture' in entry) entry.texture.dispose(); });
           }
         });
       }
