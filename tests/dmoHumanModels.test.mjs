@@ -26,6 +26,8 @@ const crowdBrandingApi = await loadTs('../lib/dmoCrowdBranding.ts');
 const liveCourtPlayerColorsApi = await loadTs('../lib/liveCourtPlayerColors.ts');
 const characterAppearanceApi = await import('../lib/dmoCharacterAppearance.mjs');
 const sceneApi = await loadTs('../components/DmoLiveCourt3DScene.ts', {
+  './DmoCourtSurfaces': await loadTs('../components/DmoCourtSurfaces.ts'),
+  '@/lib/dmoVenueCourtColors': await loadTs('../lib/dmoVenueCourtColors.ts'),
   './DmoStadiumArchitecture': stadiumArchitectureApi,
   '../lib/dmoVenue': venueApi,
   '../lib/liveCourtPlayerColors': liveCourtPlayerColorsApi,
@@ -46,7 +48,9 @@ const capturedGroundstroke = await loadTs('../components/DmoCapturedGroundstroke
   'three/examples/jsm/loaders/BVHLoader.js': { BVHLoader },
 });
 const capturedLocomotion = await import('../components/DmoCapturedLocomotion.ts');
-const nativeKit = await loadTs('../components/DmoNativeKit.ts');
+const nativeKit = await loadTs('../components/DmoNativeKit.ts', {
+  './DmoPlayerMaterials': await loadTs('../components/DmoPlayerMaterials.ts'),
+});
 const nativeFaceApi = await loadTs('../components/DmoNativeFaces.ts', {
   './DmoNativeKit': nativeKit,
 });
