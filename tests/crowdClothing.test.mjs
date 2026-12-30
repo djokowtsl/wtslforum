@@ -26,6 +26,7 @@ async function loadTs(path, overrides = {}) {
 const architectureApi = await loadTs('../components/DmoStadiumArchitecture.ts');
 const liveCourtPlayerColorsApi = await loadTs('../lib/liveCourtPlayerColors.ts');
 const sceneApi = await loadTs('../components/DmoLiveCourt3DScene.ts', {
+  './DmoCourtSurfaces': await loadTs('../components/DmoCourtSurfaces.ts'),
   './DmoStadiumArchitecture': architectureApi,
   '../lib/dmoVenue': await loadTs('../lib/dmoVenue.ts'),
   '@/lib/te4DmoSurface': await loadTs('../lib/te4DmoSurface.ts'),
