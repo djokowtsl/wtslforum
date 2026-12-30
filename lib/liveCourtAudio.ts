@@ -2,7 +2,7 @@ import type { Te4CourtSurface } from './te4DmoTypes';
 import type { LiveCourtFootworkEvent, LiveCourtMotionEvent, LiveCourtSample } from './liveCourtMotion';
 import { courtSurfaceSoundProfile } from './te4DmoSurface';
 
-export type CourtEffectKind = 'racket' | 'bounce' | 'footstep';
+export type CourtEffectKind = 'racket' | 'bounce' | 'footstep' | 'slide';
 type CourtSoundSurface = Te4CourtSurface | 'indoor';
 type SurfaceAudioSamples = Partial<Record<CourtSoundSurface, AudioBuffer[]>>;
 export type CourtEffectSamples = Partial<Record<CourtEffectKind, SurfaceAudioSamples>>;
@@ -43,12 +43,13 @@ export function deriveLiveCourtSoundEvents(
   frameRate = 60,
 ): CourtSoundEvent[] {
   const fps = Number.isFinite(frameRate) && frameRate > 0 ? frameRate : 60;
+  // Slides come only from the rendered footwork; old recorded slide cues are ignored.
   const playableKinds = new Set<string>(['racket', 'bounce', 'footstep']);
   const events: CourtSoundEvent[] = [
     ...source.filter(event => playableKinds.has(event.kind)),
-    ...footwork.filter(event => event.kind === 'footstep').map(event => ({
+    ...footwork.map(event => ({
       frame: event.frame,
-      kind: 'footstep' as const,
+      kind: event.kind,
       player: event.player,
     })),
     ...shots.filter(event => event.kind === 'shot').map(event => ({
@@ -76,9 +77,11 @@ export function deriveLiveCourtSoundEvents(
   return events.filter(event => {
     if (!Number.isFinite(event.frame) || event.frame < 0) return false;
     // Source contacts and reconstructed contacts must never sound twice.
-    const key = `${event.kind}:${event.kind === 'footstep' ? event.player ?? '' : ''}`;
+    const perPlayer = event.kind === 'footstep' || event.kind === 'slide';
+    const key = `${event.kind}:${perPlayer ? event.player ?? '' : ''}`;
     const previous = lastByKind.get(key);
-    if (previous !== undefined && event.frame - previous <= fps * 0.06) return false;
+    const spacing = event.kind === 'slide' ? fps * 0.4 : fps * 0.06;
+    if (previous !== undefined && event.frame - previous <= spacing) return false;
     lastByKind.set(key, event.frame);
     return true;
   });
@@ -103,6 +106,15 @@ const bounceAssets: Record<'hard' | 'clay' | 'grass' | 'indoor', string[]> = {
   grass: Array.from({ length: 3 }, (_, index) => `/audio/xkt/court/bounce/grass-${String(index + 1).padStart(2, '0')}.mp3`),
   indoor: Array.from({ length: 3 }, (_, index) => `/audio/xkt/court/bounce/indoor-${String(index + 1).padStart(2, '0')}.mp3`),
 };
+
+/**
+ * Hard-court slides: "Realistic Hard Court Sliding Sounds" by Gyrmik (TE4 mod.io mod 6272289),
+ * used with the author's permission. See public/audio/xkt/court/slide/CREDITS.md.
+ * The pack only covers hard courts, so clay and grass slides stay silent.
+ */
+const slideAssets = Array.from({ length: 10 }, (_, index) =>
+  `/audio/xkt/court/slide/hard-${String(index + 1).padStart(2, '0')}.mp3`);
+const SLIDE_SURFACES: ReadonlySet<Te4CourtSurface> = new Set(['hard', 'unknown']);
 
 async function loadAudioBuffer(
   context: BaseAudioContext,
@@ -142,10 +154,12 @@ export async function loadCourtEffectSamples(
     return bySurface;
   };
 
-  const [racket, bounce, footstep] = await Promise.all([
+  const [racket, bounce, footstep, slide] = await Promise.all([
     loadSurfaceVariants(racketAssets),
     loadSurfaceVariants(bounceAssets),
     loadAudioBuffer(context, '/audio/dmo-court-footstep.mp3', fetcher).catch(() => null),
+    Promise.all(slideAssets.map(url => loadAudioBuffer(context, url, fetcher).catch(() => null)))
+      .then(buffers => buffers.filter((buffer): buffer is AudioBuffer => buffer !== null)),
   ]);
   const fallbackRacket = await loadAudioBuffer(context, '/audio/dmo-racket-impact.mp3', fetcher).catch(() => null);
   const fallbackBounce = await loadAudioBuffer(context, '/audio/dmo-ball-bounce.mp3', fetcher).catch(() => null);
@@ -175,6 +189,8 @@ export async function loadCourtEffectSamples(
   } else {
     missing.push('footstep');
   }
+  if (slide.length) samples.slide = { hard: slide, unknown: slide };
+  else missing.push('slide');
   return { samples, missing };
 }
 
@@ -205,7 +221,7 @@ function seededRandom(seedText: string) {
 
 function courtEffectDuration(kind: CourtEffectKind, surface: Te4CourtSurface) {
   const profile = courtSurfaceSoundProfile(surface);
-  if (kind === 'footstep') return 0.07;
+  if (kind === 'footstep' || kind === 'slide') return 0.07;
   if (kind === 'racket') return Math.max(0.07, profile.racketDuration);
   return Math.min(0.095, profile.bounceDuration);
 }
@@ -312,9 +328,11 @@ const sampleGain: Record<CourtEffectKind, number> = {
   racket: 0.82,
   bounce: 0.78,
   footstep: 0.06,
+  // The slide recordings peak about 19 dB above the XKT bounce samples.
+  slide: 0.09,
 };
 
-/** Play short court cues. Slide events intentionally have no audio cue. */
+/** Play short court cues. Slides only sound on hard courts, and only from recorded samples. */
 export function playLiveCourtEffect(
   context: BaseAudioContext,
   kind: CourtEffectKind,
@@ -331,6 +349,7 @@ export function playLiveCourtEffect(
     const previous = lastFootstepStarts.get(context);
     if (previous !== undefined && startAt - previous < MIN_FOOTSTEP_INTERVAL_SECONDS) return;
   }
+  if (kind === 'slide' && !SLIDE_SURFACES.has(surface)) return;
   const surfaceSamples = samples[kind];
   const matchingSamples = surfaceSamples?.[surface]
     ?? surfaceSamples?.unknown
@@ -339,6 +358,8 @@ export function playLiveCourtEffect(
   const sample = matchingSamples?.length
     ? matchingSamples[Math.floor(Math.random() * matchingSamples.length)]
     : null;
+  // No synthesized fallback for slides: a generated hiss sounds worse than silence.
+  if (kind === 'slide' && !sample) return;
   const variants = sample ? null : courtEffectVariants(context, kind, surface);
   const buffer = sample ?? variants?.[Math.floor(Math.random() * variants.length)];
   if (!buffer) return;
@@ -347,7 +368,7 @@ export function playLiveCourtEffect(
   const output = context.createGain();
   source.buffer = buffer;
   source.playbackRate.value = sample
-    ? sampleSurfacePitch[surface] * (0.99 + Math.random() * 0.02)
+    ? (kind === 'slide' ? 0.96 + Math.random() * 0.08 : sampleSurfacePitch[surface] * (0.99 + Math.random() * 0.02))
     : 0.97 + Math.random() * 0.06;
   const targetGain = sample
     ? level * sampleGain[kind] * (0.96 + Math.random() * 0.08)
