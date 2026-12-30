@@ -1233,17 +1233,27 @@ test('contacts remain audible when the optional source sound list is empty', () 
   assert.equal(deriveLiveCourtSoundEvents([], [{ frame: 0, kind: 'point-end' }], [], samples).length, 0);
 });
 
-test('slide footwork stays visual and never enters the court audio queue', () => {
+test('footwork slides enter the court audio queue once per player, old recorded slide cues do not', () => {
   const queued = deriveLiveCourtSoundEvents(
     [{ frame: 8, kind: 'slide' }],
     [],
     [{ frame: 8, kind: 'slide', player: 1 }, { frame: 12, kind: 'footstep', player: 1 }],
     [],
   );
-  assert.deepEqual(queued, [{ frame: 12, kind: 'footstep', player: 1 }]);
+  assert.deepEqual(queued, [
+    { frame: 8, kind: 'slide', player: 1 },
+    { frame: 12, kind: 'footstep', player: 1 },
+  ]);
+  const longSlide = deriveLiveCourtSoundEvents([], [], [
+    { frame: 30, kind: 'slide', player: 2 },
+    { frame: 36, kind: 'slide', player: 2 },
+    { frame: 36, kind: 'slide', player: 1 },
+  ], []);
+  assert.deepEqual(longSlide.map(event => `${event.frame}:${event.player}`), ['30:2', '36:1'],
+    'one slide sound per player per slide, not one per frame');
 });
 
-test('court contacts stay compact and slide squeaks are silent', () => {
+test('court contacts stay compact and slides only sound on hard courts from recorded samples', () => {
   const param = () => ({
     value: 0,
     setValueAtTime() {},
@@ -1323,7 +1333,18 @@ test('court contacts stay compact and slide squeaks are silent', () => {
   playLiveCourtEffect(unwantedSlide.context, 'slide', 'clay', 0.9, {
     slide: { duration: 0.522 },
   });
-  assert.equal(unwantedSlide.sources.length, 0, 'slide events stay silent even if an old sample is supplied');
+  assert.equal(unwantedSlide.sources.length, 0, 'clay slides stay silent: the slide pack only covers hard courts');
+
+  const unsampledSlide = makeContext();
+  playLiveCourtEffect(unsampledSlide.context, 'slide', 'hard', 0.9);
+  assert.equal(unsampledSlide.sources.length, 0, 'slides never fall back to a synthesized hiss');
+
+  const slideSample = { duration: 0.6 };
+  const hardSlide = makeContext();
+  playLiveCourtEffect(hardSlide.context, 'slide', 'hard', 1, { slide: { hard: [slideSample] } });
+  assert.equal(hardSlide.sources.length, 1, 'hard-court slides play the recorded sample');
+  assert.equal(hardSlide.sources[0].buffer, slideSample);
+  assert.ok(hardSlide.gains[0].gain.value < 0.12, 'the loud slide recordings are mixed well below ball contacts');
 
   const { context, sources } = makeContext();
   for (const surface of ['hard', 'clay', 'grass']) playLiveCourtEffect(context, 'bounce', surface);
@@ -1393,7 +1414,7 @@ test('footsteps sound on animated foot plants, not on a movement timer', () => {
   assert.equal(updateLiveCourtFootstepContact(state, 0, [0, 0], true), false, 'rewinding resets contact tracking');
 });
 
-test('court effects load only playable samples and sound checks exclude slides', async () => {
+test('court effects load playable samples, including the hard-court slide pack', async () => {
   const requestedUrls = [];
   const { samples, missing } = await loadCourtEffectSamples({
     decodeAudioData: async () => ({ duration: 0.25 }),
@@ -1402,8 +1423,11 @@ test('court effects load only playable samples and sound checks exclude slides',
     return { ok: true, arrayBuffer: async () => new ArrayBuffer(32) };
   });
   assert.deepEqual(missing, []);
-  assert.deepEqual(Object.keys(samples).sort(), ['bounce', 'footstep', 'racket']);
-  assert.equal(requestedUrls.length, 39, 'surface-matched XKT clips load alongside compact legacy fallbacks');
+  assert.deepEqual(Object.keys(samples).sort(), ['bounce', 'footstep', 'racket', 'slide']);
+  assert.equal(requestedUrls.length, 49, 'surface-matched XKT clips and hard-court slides load alongside compact legacy fallbacks');
+  assert.ok(requestedUrls.includes('/audio/xkt/court/slide/hard-10.mp3'));
+  assert.equal(samples.slide?.hard?.length, 10);
+  assert.equal(samples.slide?.clay, undefined, 'no slide samples are assigned to clay');
   assert.ok(requestedUrls.includes('/audio/xkt/court/racket/clay-01.mp3'));
   assert.ok(requestedUrls.includes('/audio/xkt/court/bounce/grass-03.mp3'));
   assert.deepEqual(samples.racket?.hard?.length, 6);

@@ -529,7 +529,7 @@ function playLiveCourtCue(
     if (samples?.length) playRecordedGrunt(context, samples, activeGrunts);
     return;
   }
-  if (kind === 'racket' || kind === 'bounce' || kind === 'footstep') {
+  if (kind === 'racket' || kind === 'bounce' || kind === 'footstep' || kind === 'slide') {
     playLiveCourtEffect(context, kind, surface, 0.9, courtEffectSamples);
     return;
   }
@@ -573,7 +573,7 @@ function DmoLiveCourt({
   const cameraDragRef = useRef<{ x: number; y: number } | null>(null);
   const sampleBufferRef = useRef<LiveCourtSample[]>([]);
   const trajectoryEventsRef = useRef<LiveCourtMotionEvent[]>([]);
-  const soundEventsRef = useRef<Array<{ frame: number; kind: 'racket' | 'bounce' | 'footstep' }>>([]);
+  const soundEventsRef = useRef<Array<{ frame: number; kind: CourtEffectKind }>>([]);
   const umpireCallEventsRef = useRef<UmpireCallEvent[]>([]);
   const playheadRef = useRef<number | null>(null);
   const lastUmpireCallFrameRef = useRef<number | null>(null);
@@ -1022,7 +1022,7 @@ function DmoLiveCourt({
       sampleBufferRef.current,
       TE4_DMO_FRAMES_PER_SECOND,
     )) {
-      if (event.kind !== 'footstep') continue;
+      if (event.kind !== 'footstep' && event.kind !== 'slide') continue;
       if (snapshot.frameCount - event.frame > TE4_DMO_FRAMES_PER_SECOND * 0.12) continue;
       const key = `${event.frame}:${event.kind}:${event.player}`;
       if (event.frame < lastSoundFrameRef.current || playedSoundEventsRef.current.has(key)) continue;
